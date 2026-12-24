@@ -1,12 +1,10 @@
-// The page in the review tab. It has no access to VS Code or GitHub, and only exchanges messages with the extension.
+// The page in the review tab.
 import type { Place } from '../src/diff.ts';
 import type { Finding } from '../src/findings.ts';
-import type { Choice, MessageFromPage, MessageToPage, Review } from '../src/messages.ts';
+import type { Choice, MessageFromReview, MessageToReview, Review } from '../src/messages.ts';
+import { byId, element, onMessage, readData, tellExtension } from './dom.ts';
 
-declare function acquireVsCodeApi(): { postMessage: (message: MessageFromPage) => void };
-
-const extension = acquireVsCodeApi();
-const review = JSON.parse(byId('review').textContent!) as Review;
+const review = readData<Review>();
 const overall = byId<HTMLTextAreaElement>('overall');
 const postButton = byId<HTMLButtonElement>('post');
 const result = byId('result');
@@ -34,12 +32,12 @@ postButton.onclick = post;
 setLocked(false);
 showSelected();
 
-window.addEventListener('message', ({ data }: MessageEvent<MessageToPage>) => {
-  if (data.type === 'posted') {
+onMessage<MessageToReview>(message => {
+  if (message.type === 'posted') {
     postButton.hidden = true;
-    result.replaceChildren('Review posted. ', element('a', { href: data.url }, 'Open it on GitHub'));
-  } else if (data.type === 'notPosted') {
-    result.textContent = data.reason;
+    result.replaceChildren('Review posted. ', element('a', { href: message.url }, 'Open it on GitHub'));
+  } else if (message.type === 'notPosted') {
+    result.textContent = message.reason;
     postButton.textContent = 'Post review';
     setLocked(false);
   }
@@ -76,7 +74,9 @@ function showFinding(finding: Finding, index: number): HTMLElement {
     checkbox.checked = true;
     showSelected();
   };
-  const open = button('Open diff', () => extension.postMessage({ type: 'openDiff', finding: index }));
+  const open = button('Open diff', () =>
+    tellExtension<MessageFromReview>({ type: 'openDiff', finding: index }),
+  );
   open.classList.add('open-diff');
   return element(
     'article',
@@ -167,7 +167,7 @@ function post(): void {
   if (!problem) {
     postButton.textContent = 'Posting…';
     setLocked(true);
-    extension.postMessage({ type: 'post', choice });
+    tellExtension<MessageFromReview>({ type: 'post', choice });
   }
 }
 
@@ -189,19 +189,4 @@ function setLocked(isLocked: boolean): void {
 
 function button(label: string, onclick: () => void): HTMLButtonElement {
   return element('button', { className: 'link', onclick }, label);
-}
-
-function byId<Kind extends HTMLElement>(id: string): Kind {
-  return document.getElementById(id) as Kind;
-}
-
-/** Makes an element. Strings always become plain text, so nothing from GitHub or Copilot can act as HTML. */
-function element<Tag extends keyof HTMLElementTagNameMap>(
-  tag: Tag,
-  properties: Partial<HTMLElementTagNameMap[Tag]>,
-  ...content: (Node | string)[]
-): HTMLElementTagNameMap[Tag] {
-  const node = Object.assign(document.createElement(tag), properties);
-  node.append(...content);
-  return node;
 }

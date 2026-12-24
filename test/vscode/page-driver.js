@@ -1,11 +1,14 @@
-// The tests add this to the page of the review tab. It uses the page the way a person does, when fakes.ts asks for it.
+// The tests add this to the pages in the extension's tabs. It uses a page the way a person does, when fakes.ts asks for it.
 const api = acquireVsCodeApi();
 globalThis.acquireVsCodeApi = () => api;
+const loaded = new Promise(resolve => addEventListener('load', resolve));
 
-addEventListener('message', ({ data: { test, selector, action, text } }) => {
+addEventListener('message', async ({ data: { test, selector, action, text } }) => {
   if (!test) {
     return;
   }
+  // Before that, the page's own script hasn't filled it yet.
+  await loaded;
   const elements = [...document.querySelectorAll(selector)];
   if (action === 'click') {
     elements[0].click();
@@ -16,5 +19,6 @@ addEventListener('message', ({ data: { test, selector, action, text } }) => {
   }
   // What a person sees: nothing of what is hidden.
   const visible = elements.filter(element => element.checkVisibility());
-  api.postMessage({ test, texts: visible.map(element => element.value ?? element.innerText) });
+  const textOf = element => (element.matches('input, textarea') ? element.value : element.innerText);
+  api.postMessage({ test, texts: visible.map(textOf) });
 });

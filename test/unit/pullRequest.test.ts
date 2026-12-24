@@ -4,10 +4,16 @@ import {
   apiUrl,
   findPullRequests,
   GitHubError,
+  isSameRepository,
+  listBranches,
+  listReviewers,
   parsePullRequestUrl,
+  parseRemoteUrl,
   postReview,
   readFile,
   readPullRequest,
+  readRepository,
+  readTemplates,
 } from '../../src/pullRequest.ts';
 
 const location = { origin: 'https://github.com', owner: 'octo', repo: 'shop', number: 7 };
@@ -54,6 +60,40 @@ test('turns down everything that is not a pull request', () => {
   }
 });
 
+test('finds the repository of a Git remote', () => {
+  const shop = { origin: 'https://github.com', owner: 'octo', repo: 'shop' };
+  const remotes = [
+    'https://github.com/octo/shop.git',
+    'https://github.com/octo/shop',
+    'https://github.com/octo/shop/',
+    'https://rin:secret@github.com/octo/shop.git',
+    'git@github.com:octo/shop.git',
+    'github.com:octo/shop',
+    'ssh://git@github.com/octo/shop.git',
+    'ssh://git@ssh.github.com:443/octo/shop.git',
+    'git://github.com/octo/shop.git',
+  ];
+  for (const remote of remotes) {
+    assert.deepEqual(parseRemoteUrl(remote), shop, remote);
+  }
+  assert.equal(parseRemoteUrl('https://git.example.com:8443/octo/shop.git')?.origin, 'https://git.example.com:8443');
+  assert.equal(parseRemoteUrl('ssh://git@git.example.com:2222/octo/shop.git')?.origin, 'https://git.example.com');
+  assert.equal(parseRemoteUrl('git@octo.ghe.com:octo/my.shop.git')?.repo, 'my.shop');
+});
+
+test('knows when a Git remote can’t be on GitHub', () => {
+  const remotes = ['', '../shop.git', '/srv/git/shop.git', 'C:\\git\\shop.git', 'C:/git/shop.git', 'file:///C:/git/shop.git', 'https://github.com/shop'];
+  for (const remote of remotes) {
+    assert.equal(parseRemoteUrl(remote), undefined, remote);
+  }
+});
+
+test('ignores upper and lower case in names', () => {
+  const shop = { origin: 'https://github.com', owner: 'octo', repo: 'shop' };
+  assert.ok(isSameRepository(shop, { ...shop, owner: 'Octo', repo: 'Shop' }));
+  assert.ok(!isSameRepository(shop, { ...shop, origin: 'https://octo.ghe.com' }));
+});
+
 test('knows where each kind of GitHub has its API', () => {
   assert.equal(apiUrl('https://github.com'), 'https://api.github.com');
   assert.equal(apiUrl('https://octo.ghe.com'), 'https://api.octo.ghe.com');
@@ -64,25 +104,72 @@ test('knows where each kind of GitHub has its API', () => {
 
 test('reads every page of changed files, and who is asking', async () => {
   const file = (name: string) => ({ filename: name, status: 'modified', patch: '+x' });
-  const firstPage = Array.from({ length: 100 }, (_, index) => file(`src/${index}.ts`));
+  const page = (first: number) => Array.from({ length: 100 }, (_, index) => file(`src/${first + index}.ts`));
+  const address = 'https://api.github.com/repositories/1/pulls/7/files?per_page=100&page=';
+  const link = `<${address}2>; rel="next", <${address}3>; rel="last"`;
   const requests = fakeGitHub({
     '/repos/octo/shop/pulls/7': () => Response.json({ title: 'Export orders', body: null }),
-    '/repos/octo/shop/pulls/7/files?per_page=100&page=1': () => Response.json(firstPage),
-    '/repos/octo/shop/pulls/7/files?per_page=100&page=2': () => Response.json([file('src/last.ts')]),
+    '/repos/octo/shop/pulls/7/files?per_page=100&page=1': () => Response.json(page(0), { headers: { link } }),
+    '/repos/octo/shop/pulls/7/files?per_page=100&page=2': () => Response.json(page(100)),
+    '/repos/octo/shop/pulls/7/files?per_page=100&page=3': () => Response.json([file('src/200.ts')]),
     '/user': () => Response.json({ login: 'octocat' }),
   });
 
   const { pullRequest, files, viewer } = await readPullRequest(location, 'secret', never);
 
   assert.equal(pullRequest.title, 'Export orders');
-  assert.equal(files.length, 101);
-  assert.equal(files.at(-1)?.filename, 'src/last.ts');
+  assert.deepEqual(files.map(({ filename }) => filename), Array.from({ length: 201 }, (_, index) => `src/${index}.ts`));
   assert.equal(viewer, 'octocat');
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 5);
   for (const { url, headers } of requests) {
     assert.ok(url.startsWith('https://api.github.com/'), url);
     assert.equal(headers.authorization, 'Bearer secret');
   }
+});
+
+test('reads a repository, and what it is a fork of', async () => {
+  const answer = { owner: { login: 'rin' }, name: 'shop', default_branch: 'main' };
+  const parent = { owner: { login: 'octo' }, name: 'shop', default_branch: 'develop' };
+  fakeGitHub({ '/repos/octo/shop': () => Response.json({ ...answer, parent }) });
+  const origin = 'https://github.com';
+  assert.deepEqual(await readRepository(location, 'secret', never), {
+    ...{ origin, owner: 'rin', repo: 'shop', defaultBranch: 'main' },
+    parent: { origin, owner: 'octo', repo: 'shop', defaultBranch: 'develop' },
+  });
+  fakeGitHub({ '/repos/octo/shop': () => Response.json({ message: 'Not Found' }, { status: 404 }) });
+  await assert.rejects(readRepository(location, 'secret', never), { message: /can’t find octo\/shop/ });
+});
+
+test('reads the templates for descriptions', async () => {
+  const pullRequestTemplates = [{ filename: 'bug.md', body: '## Bug' }, { filename: 'empty.md', body: '' }];
+  const answer = () => Response.json({ data: { repository: { pullRequestTemplates } } });
+
+  const requests = fakeGitHub({ '/graphql': answer, '/api/graphql': answer });
+  assert.deepEqual(await readTemplates(location, 'secret', never), [{ filename: 'bug.md', body: '## Bug' }]);
+  await readTemplates({ ...location, origin: 'https://git.example.com' }, 'secret', never);
+  assert.deepEqual(requests.map(({ url }) => url), ['https://api.github.com/graphql', 'https://git.example.com/api/graphql']);
+  assert.deepEqual(JSON.parse(requests[0].body!).variables, { owner: 'octo', repo: 'shop' });
+
+  fakeGitHub({ '/graphql': () => Response.json({ errors: [{ message: 'Something went wrong.' }] }) });
+  await assert.rejects(readTemplates(location, 'secret', never), { message: 'GitHub answered: Something went wrong.' });
+});
+
+test('lists branches and reviewers', async () => {
+  const page = (path: string) => `/repos/octo/shop/${path}?per_page=100&page=1`;
+  const people = [{ login: 'mika', type: 'User' }, { login: 'dependabot[bot]', type: 'Bot' }];
+  fakeGitHub({
+    [page('branches')]: () => Response.json([{ name: 'main' }, { name: 'release/1.2' }]),
+    [page('assignees')]: () => Response.json(people),
+    [page('teams')]: () => Response.json([{ slug: 'backend' }]),
+  });
+  assert.deepEqual(await listBranches(location, 'secret'), ['main', 'release/1.2']);
+  assert.deepEqual(await listReviewers(location, 'secret'), { reviewers: ['mika'], team_reviewers: ['backend'] });
+
+  fakeGitHub({
+    [page('assignees')]: () => Response.json(people),
+    [page('teams')]: () => Response.json({ message: 'Not Found' }, { status: 404 }),
+  });
+  assert.deepEqual(await listReviewers(location, 'secret'), { reviewers: ['mika'], team_reviewers: [] });
 });
 
 test('reads a file whose name needs care in a URL', async () => {

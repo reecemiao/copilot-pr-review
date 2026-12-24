@@ -1,9 +1,9 @@
-// What the extension and the page in the review tab tell each other. The page runs outside of VS Code's extension
-// host, so nothing in here may depend on that.
+// What the extension and the pages in its tabs tell each other. The pages run outside of VS Code's extension host, so
+// nothing in here may depend on that.
 import type { Finding } from './findings.ts';
 import type { Decision } from './pullRequest.ts';
 
-/** Everything that the page shows. */
+/** Everything that the review tab shows. */
 export interface Review {
   /** Such as octo/shop#7. */
   name: string;
@@ -26,6 +26,39 @@ export interface Choice {
   comments: { finding: number; body: string }[];
 }
 
-export type MessageFromPage = { type: 'openDiff'; finding: number } | { type: 'post'; choice: Choice };
+export type MessageFromReview = { type: 'openDiff'; finding: number } | { type: 'post'; choice: Choice };
 
-export type MessageToPage = { type: 'posted'; url: string } | { type: 'notPosted'; reason: string };
+export type MessageToReview = { type: 'posted'; url: string } | { type: 'notPosted'; reason: string };
+
+/** What a person prepares before a pull request is opened. */
+export interface NewPullRequest {
+  /** The branch with the changes. */
+  from: string;
+  title: string;
+  body: string;
+  state: BranchState;
+}
+
+/** The part of it that VS Code and Git know better than the page. */
+export interface BranchState {
+  /** The branch that the changes go into. */
+  into: string;
+  reviewers: string[];
+  /** The first lines of the commit messages. */
+  commits: string[];
+  notes: string[];
+}
+
+export type MessageFromNew =
+  | { type: 'chooseBase' }
+  | { type: 'chooseReviewers' }
+  | { type: 'draft' }
+  | { type: 'open'; title: string; body: string; isDraft: boolean };
+
+export type MessageToNew =
+  | { type: 'state'; state: BranchState }
+  | { type: 'drafted'; title: string; body: string }
+  | { type: 'notDrafted' }
+  /** The problem is something that went wrong after the pull request was already open. */
+  | { type: 'opened'; name: string; url: string; problem?: string }
+  | { type: 'notOpened'; reason: string };
