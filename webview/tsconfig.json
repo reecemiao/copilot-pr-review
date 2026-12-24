@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // This part runs in a browser frame, not in Node.
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": [],
+    "rootDir": "..",
+    "outDir": "../dist"
+  },
+  "include": ["."]
+}

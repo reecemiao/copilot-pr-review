@@ -1,0 +1,42 @@
+import { basename } from 'node:path/posix';
+import * as vscode from 'vscode';
+import { parsePatch, undoPatch, type Place } from './diff.ts';
+import { readFile, type ChangedFile, type PullRequestLocation } from './pullRequest.ts';
+import { signIn } from './signIn.ts';
+
+const scheme = 'copilot-pr-review';
+
+/** The files that people opened, before and after the change. They exist only here, not on the computer's disk. */
+const contents = new Map<string, string>();
+
+export function registerDiffEditor(): vscode.Disposable {
+  return vscode.workspace.registerTextDocumentContentProvider(scheme, {
+    provideTextDocumentContent: uri => contents.get(uri.toString()),
+  });
+}
+
+/** Shows a changed file in VS Code's own diff editor, at the lines of a finding. */
+export async function openDiff(
+  location: PullRequestLocation,
+  commit: string,
+  { filename, status, patch = '' }: ChangedFile,
+  { side, startLine, line, snippet }: Place,
+): Promise<void> {
+  const { origin, owner, repo, number } = location;
+  const path = `/${owner}/${repo}/${number}/${commit}/${filename}`;
+  const before = vscode.Uri.from({ scheme, path, query: 'before' });
+  const after = vscode.Uri.from({ scheme, path, query: 'after' });
+  if (!contents.has(after.toString())) {
+    const content = status === 'removed' ? '' : await readFile(location, await signIn(origin), filename, commit);
+    contents.set(after.toString(), content);
+    // GitHub doesn't say which commit the changes start from, but the changes themselves lead back to it.
+    contents.set(before.toString(), undoPatch(content, parsePatch(patch)));
+  }
+
+  // The selection belongs to the new version. Lines that are gone don't have a place there, but their neighbors do.
+  const neighbor = snippet.find(({ newLine }) => newLine)?.newLine ?? 1;
+  const [first, last] = side === 'RIGHT' ? [startLine, line] : [neighbor, neighbor];
+  await vscode.commands.executeCommand('vscode.diff', before, after, `${basename(filename)} (${repo}#${number})`, {
+    selection: new vscode.Range(first - 1, 0, last, 0),
+  } satisfies vscode.TextDocumentShowOptions);
+}
