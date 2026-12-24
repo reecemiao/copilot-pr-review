@@ -2,13 +2,8 @@
 import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import * as vscode from 'vscode';
-import { gitHub, hasReviewTab, list, page, person, startGitHub } from './fakes.ts';
-
-interface FakeCopilot {
-  models: unknown[];
-  answer: (report: (text: string) => void, token: vscode.CancellationToken) => Promise<void>;
-  requests: { model: string; prompt: string }[];
-}
+import { gitHub, hasTab, list, page, person, startGitHub, until, type FakeCopilot } from './fakes.ts';
+import { newPullRequestTests, removeRepositories } from './newPullRequest.ts';
 
 const patch = [
   '@@ -1,4 +1,4 @@',
@@ -285,7 +280,7 @@ const tests: Record<string, (copilot: FakeCopilot) => Promise<void>> = {
       await stopped;
     };
     await start();
-    assert.equal(hasReviewTab(), false);
+    assert.equal(hasTab(), false);
     assert.deepEqual(person.errors, []);
   },
 
@@ -332,16 +327,20 @@ export async function run(): Promise<void> {
   await vscode.extensions.getExtension('reecemiao.copilot-pr-review')?.activate();
   const { models } = copilot;
 
+  const allTests = Object.entries({ ...tests, ...newPullRequestTests });
+  const { WINDOW, WINDOWS } = process.env;
   let failures = 0;
-  for (const [name, test] of Object.entries(tests)) {
+  for (const [name, test] of allTests.filter((_, index) => index % Number(WINDOWS) === Number(WINDOW))) {
     copilot.models = models;
     copilot.answer = async report => report(lines(crash, removed, misquoted, summary));
     person.cancel = new vscode.CancellationTokenSource();
     Object.assign(person, { hasSignedIn: true, refusesToSignIn: false });
-    for (const list of [person.signIns, person.choices, person.errors, gitHub.requests, copilot.requests]) {
+    const { signIns, choices, errors, picks } = person;
+    for (const list of [signIns, choices, errors, picks, gitHub.requests, copilot.requests]) {
       list.length = 0;
     }
     const search = (filter: string) => `/search/issues?q=is%3Apr+is%3Aopen+archived%3Afalse+${filter}%3A%40me&sort=updated&per_page=100`;
+    const shop = { owner: { login: 'octo' }, name: 'shop', default_branch: 'main' };
     const found = { title: 'Export orders', html_url: `${gitHub.address}/octo/shop/pull/7`, user: { login: 'octocat' } };
     gitHub.answers = {
       '/user': [200, { login: 'reviewer' }],
@@ -351,11 +350,22 @@ export async function run(): Promise<void> {
       '/repos/octo/shop/contents/src/export.ts?ref=abc123': [200, newVersion],
       [search('review-requested')]: [200, { total_count: 1, items: [found] }],
       [search('author')]: [200, { total_count: 0, items: [] }],
+      '/repos/octo/shop': [200, shop],
+      '/repos/rin/shop': [200, { ...shop, owner: { login: 'rin' }, parent: shop }],
+      '/api/graphql': [200, { data: { repository: { pullRequestTemplates: [] } } }],
+      '/repos/octo/shop/pulls?state=open&head=octo%3Aexport-orders': [200, []],
+      '/repos/octo/shop/pulls?state=open&head=rin%3Aexport-orders': [200, []],
+      '/repos/octo/shop/branches?per_page=100&page=1': [200, [{ name: 'export-orders' }, { name: 'main' }, { name: 'release' }]],
+      '/repos/octo/shop/assignees?per_page=100&page=1': [200, ['mika', 'reviewer', 'rin'].map(login => ({ login, type: 'User' }))],
+      '/repos/octo/shop/teams?per_page=100&page=1': [200, [{ slug: 'backend' }]],
+      '/repos/octo/shop/pulls': [201, { number: 8, html_url: `${gitHub.address}/octo/shop/pull/8` }],
+      '/repos/octo/shop/pulls/8/requested_reviewers': [201, {}],
     };
     await setAddresses([gitHub.address]);
+    const startTime = Date.now();
     try {
       await Promise.race([test(copilot), giveUp(10_000)]);
-      report(`✔ ${name}`);
+      report(`✔ ${name} (${Date.now() - startTime} ms)`);
     } catch (error) {
       failures++;
       report(`✖ ${name}\n${error instanceof Error ? error.stack : error}\n`);
@@ -363,6 +373,7 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   }
   await setAddresses(undefined);
+  await removeRepositories();
   stopGitHub();
   assert.equal(failures, 0, `${failures} tests failed`);
 }
@@ -384,17 +395,11 @@ async function fails(message: string, url?: string): Promise<void> {
   await start(url);
   assert.equal(person.errors.length, 1);
   assert.ok(person.errors[0].startsWith(message), person.errors[0]);
-  assert.equal(hasReviewTab(), false);
+  assert.equal(hasTab(), false);
 }
 
 function postedReviews(): { event: string; comments: { body: string }[] }[] {
   return gitHub.requests.filter(({ request }) => request.startsWith('POST ')).map(({ body }) => JSON.parse(body));
-}
-
-async function until(condition: () => Promise<boolean>): Promise<void> {
-  while (!(await condition())) {
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
 }
 
 async function giveUp(milliseconds: number): Promise<never> {

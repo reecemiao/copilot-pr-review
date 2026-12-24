@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 
-/** Lets the person pick one of the models that Copilot offers under their license. */
-export async function pickModel(): Promise<vscode.LanguageModelChat | undefined> {
+/** Lets the person pick one of the models that Copilot offers under their license. The title says what it is for. */
+export async function pickModel(title: string): Promise<vscode.LanguageModelChat | undefined> {
   const models = await vscode.lm.selectChatModels({ vendor: 'copilot' });
   if (models.length === 0) {
     // VS Code doesn't say why. It hides the Copilot extension too, both when nobody has signed in and when it is off.
@@ -15,20 +15,26 @@ export async function pickModel(): Promise<vscode.LanguageModelChat | undefined>
     // "Auto" goes first, because the first one is what people get by just pressing Enter.
     .sort((a, b) => Number(b.id === 'auto') - Number(a.id === 'auto'))
     .map(model => ({ label: model.name, description: model.id, model }));
-  const item = await vscode.window.showQuickPick(items, {
-    title: 'Which Copilot model should review the pull request?',
-  });
+  const item = await vscode.window.showQuickPick(items, { title });
   return item?.model;
 }
 
-/** Sends one prompt to Copilot. The first time, VS Code asks the person whether this extension may do that. */
+/** How many tokens may go to a model. Copilot counts some models' tokens only roughly, so it stays below their limit. */
+export function roomIn(model: vscode.LanguageModelChat, maxTokens: number): number {
+  return Math.min(maxTokens, model.maxInputTokens * 0.7);
+}
+
+/**
+ * Sends one prompt to Copilot. The first time, VS Code asks the person whether this extension may do that, and shows
+ * them the justification.
+ */
 export async function askCopilot(
   model: vscode.LanguageModelChat,
   prompt: string,
+  justification: string,
   token: vscode.CancellationToken,
 ): Promise<string> {
   const messages = [vscode.LanguageModelChatMessage.User(prompt)];
-  const justification = 'It sends the pull request you picked to Copilot, to find problems in it.';
   let answer = '';
   try {
     const response = await model.sendRequest(messages, { justification }, token);
@@ -46,7 +52,7 @@ export async function askCopilot(
 
 function explain(error: unknown): string {
   if (error instanceof vscode.LanguageModelError && error.code === vscode.LanguageModelError.NoPermissions.name) {
-    return 'This extension isn’t allowed to use Copilot. Start the review again, and choose Allow when VS Code asks.';
+    return 'This extension isn’t allowed to use Copilot. Try again, and choose Allow when VS Code asks.';
   }
   // Copilot says itself what is wrong, such as a used-up allowance or too many requests.
   return `Copilot didn’t answer: ${error instanceof Error ? error.message : error}`;

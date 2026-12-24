@@ -1,4 +1,4 @@
-/* All colors come from VS Code's theme, so the page looks right in every one of them. */
+/* For all pages. The colors come from VS Code's theme, so a page looks right in every one of them. */
 .critical { --severity: var(--vscode-errorForeground); }
 .major { --severity: var(--vscode-editorWarning-foreground); }
 .minor { --severity: var(--vscode-editorInfo-foreground); }
@@ -28,7 +28,7 @@ main {
   padding: 20px 0;
 }
 
-/* Without room for two columns, the decision comes after the findings. */
+/* Without room for two columns, the right one comes last. */
 @media (max-width: 720px) {
   body {
     grid-template-columns: minmax(0, 1fr);
@@ -42,7 +42,8 @@ main {
 }
 
 h1 { margin: 0; font-size: 1.4em; }
-h2, h3, legend, aside > label { font-size: 1em; font-weight: 600; }
+h2, h3, legend, label[for] { font-size: 1em; font-weight: 600; }
+main > label { display: block; margin-top: 16px; }
 aside h2 { margin: 0; font-size: 1.15em; }
 main h2 { margin: 24px 0 12px; font-family: var(--vscode-editor-font-family); overflow-wrap: anywhere; }
 h3 { margin: 6px 0; }
@@ -169,27 +170,43 @@ fieldset {
 }
 
 legend { padding: 16px 0 0; }
+#own { margin-top: 8px; }
 
-fieldset label {
+/* A choice, with a hint below it. */
+label:has(> input) {
   display: grid;
   grid-template-columns: auto 1fr;
   column-gap: 8px;
   margin-top: 8px;
 }
 
-fieldset label:has(:checked) { font-weight: 600; }
-fieldset label:has(:disabled) { opacity: 0.6; }
-fieldset .hint { grid-column: 2; }
-#own { margin-top: 8px; }
+label:has(> :checked) { font-weight: 600; }
+label:has(> :disabled) { opacity: 0.6; }
+label > .hint { grid-column: 2; }
 
-/* The browser's own radio buttons don't know about dark and high-contrast themes. */
-input[type='radio'] {
+/* The browser's own controls don't know about dark and high-contrast themes. */
+label > input {
   appearance: none;
+  position: relative;
   width: 14px;
   height: 14px;
   margin: 3px 0 0;
   border: 1px solid var(--vscode-descriptionForeground);
-  border-radius: 50%;
+  border-radius: 3px;
+}
+
+input[type='radio'] { border-radius: 50%; }
+
+label > input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 4px;
+  width: 3px;
+  height: 7px;
+  border: solid var(--vscode-foreground);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
 input[type='radio']:checked {
@@ -197,10 +214,9 @@ input[type='radio']:checked {
   background: radial-gradient(circle, var(--vscode-focusBorder) 3.5px, transparent 4px);
 }
 
-textarea {
+textarea, input[type='text'] {
   box-sizing: border-box;
   width: 100%;
-  min-height: 4lh;
   margin: 8px 0 4px;
   padding: 6px 8px;
   border: 1px solid var(--vscode-input-border, var(--border));
@@ -208,9 +224,10 @@ textarea {
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   font: inherit;
-  resize: vertical;
-  field-sizing: content;
 }
+
+textarea { min-height: 4lh; resize: vertical; field-sizing: content; }
+#body { min-height: 16lh; }
 
 button {
   padding: 6px 12px;
@@ -224,6 +241,14 @@ button {
 
 button:hover { background: var(--vscode-button-hoverBackground); }
 
+button.secondary {
+  border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
+button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+
 button.link {
   padding: 0;
   border: 0;
@@ -232,11 +257,12 @@ button.link {
 }
 
 button.link:hover { text-decoration: underline; }
-button:disabled, textarea:disabled { opacity: 0.6; cursor: default; }
+button:disabled, textarea:disabled, input[type='text']:disabled { opacity: 0.6; cursor: default; }
 :focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 
-#count { margin: 20px 0 0; }
+aside h3 { margin: 20px 0 0; }
 #selected { margin: 0; padding: 0; list-style: none; }
 #selected li { margin-top: 8px; padding-left: 10px; border-left: 4px solid var(--severity); }
-#post { width: 100%; margin-top: 20px; }
-#result { margin-top: 8px; }
+#commits { margin: 8px 0 0; padding-left: 18px; }
+#post, #open { width: 100%; margin-top: 20px; }
+#action .hint, #drafted, #result { margin-top: 8px; }

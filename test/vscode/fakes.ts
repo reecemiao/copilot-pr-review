@@ -4,9 +4,17 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 
+export interface FakeCopilot {
+  models: unknown[];
+  answer: (report: (text: string) => void, token: vscode.CancellationToken) => Promise<void>;
+  requests: { model: string; prompt: string }[];
+}
+
 /** What the person does, and what VS Code asked or told them. */
 export const person = {
   url: '',
+  /** What they pick from the next lists. Without anything here it is the first item, and null means that they cancel. */
+  picks: [] as (string | string[] | null)[],
   hasSignedIn: true,
   refusesToSignIn: false,
   cancel: new vscode.CancellationTokenSource(),
@@ -34,9 +42,14 @@ let panel: vscode.WebviewPanel | undefined;
 
 Object.assign(vscode.window, {
   showInputBox: async () => person.url,
-  showQuickPick: async (items: vscode.QuickPickItem[]) => {
-    person.choices.push(...items.map(item => item.label));
-    return items[0];
+  showQuickPick: async (list: vscode.QuickPickItem[] | Promise<vscode.QuickPickItem[]>, options: vscode.QuickPickOptions) => {
+    const items = (await list).filter(({ kind }) => kind !== vscode.QuickPickItemKind.Separator);
+    person.choices.push(...items.map(({ label }) => label));
+    const pick = person.picks.shift();
+    if (options.canPickMany) {
+      return pick === null ? undefined : items.filter(({ label }) => pick?.includes(label));
+    }
+    return pick === null ? undefined : (items.find(({ label }) => label === pick) ?? items[0]);
   },
   showErrorMessage: async (message: string, ...buttons: string[]) => {
     person.errors.push([message, ...buttons].join(' | '));
@@ -87,7 +100,7 @@ export async function page(selector: string, action?: 'click' | 'type', text?: s
   return answer;
 }
 
-export function hasReviewTab(): boolean {
+export function hasTab(): boolean {
   return panel !== undefined;
 }
 
@@ -105,6 +118,12 @@ export async function startGitHub(): Promise<() => void> {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   gitHub.address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return () => server.close();
+}
+
+export async function until(condition: () => Promise<boolean>): Promise<void> {
+  while (!(await condition())) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
 }
 
 async function read(request: IncomingMessage): Promise<string> {

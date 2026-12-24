@@ -1,8 +1,8 @@
 {
   "name": "copilot-pr-review",
   "displayName": "Copilot PR Review",
-  "description": "Review pull requests with GitHub Copilot: it finds problems, you pick, edit and post them as your own review.",
-  "version": "0.2.0",
+  "description": "Pull requests with GitHub Copilot: it drafts the text of new ones and finds problems in others. You edit, pick and post.",
+  "version": "0.3.0",
   "publisher": "reecemiao",
   "private": true,
   "repository": {
@@ -29,6 +29,12 @@
         "title": "Review a Pull Request",
         "category": "Copilot PR Review",
         "icon": "$(link)"
+      },
+      {
+        "command": "copilotPrReview.openPullRequest",
+        "title": "Open a Pull Request",
+        "category": "Copilot PR Review",
+        "icon": "$(git-pull-request-create)"
       },
       {
         "command": "copilotPrReview.refresh",
@@ -68,14 +74,19 @@
     "menus": {
       "view/title": [
         {
-          "command": "copilotPrReview.reviewPullRequest",
+          "command": "copilotPrReview.openPullRequest",
           "when": "view == copilotPrReview.pullRequests",
           "group": "navigation@1"
         },
         {
-          "command": "copilotPrReview.refresh",
+          "command": "copilotPrReview.reviewPullRequest",
           "when": "view == copilotPrReview.pullRequests",
           "group": "navigation@2"
+        },
+        {
+          "command": "copilotPrReview.refresh",
+          "when": "view == copilotPrReview.pullRequests",
+          "group": "navigation@3"
         }
       ]
     }
