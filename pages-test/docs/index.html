@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GitHub Pages test</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        max-width: 40rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+        font: 1rem/1.6 system-ui, sans-serif;
+      }
+      pre {
+        padding: 1rem;
+        overflow-x: auto;
+        border: 1px solid;
+        border-radius: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>GitHub Pages published this page</h1>
+    <!-- Change the number and push again, to see whether later changes get published too. -->
+    <p>This is version <strong>1</strong>.</p>
+
+    <h2>Can a page here read Markdown?</h2>
+    <p id="result">Checking…</p>
+    <pre id="markdown" hidden></pre>
+
+    <script>
+      // The docs website will turn Markdown into pages in the reader's browser, so it has to get the file itself.
+      const result = document.getElementById('result');
+      const markdown = document.getElementById('markdown');
+      fetch('page.md', { cache: 'no-store' })
+        .then(response => {
+          if (!response.ok) {
+            throw new Error(`GitHub Pages answered ${response.status} for page.md.`);
+          }
+          return response.text();
+        })
+        .then(text => {
+          if (!text.startsWith('# Test page')) {
+            throw new Error('GitHub Pages sent something else for page.md.');
+          }
+          result.textContent = 'Yes. This is page.md, exactly as GitHub Pages sent it:';
+          markdown.textContent = text;
+          markdown.hidden = false;
+        })
+        .catch(error => {
+          result.textContent = `No. ${error.message}`;
+        });
+    </script>
+  </body>
+</html>
