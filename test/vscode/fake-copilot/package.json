@@ -1,0 +1,19 @@
+{
+  "name": "fake-copilot",
+  "publisher": "test",
+  "version": "0.0.0",
+  "description": "Stands in for GitHub Copilot in the tests, which must not use anyone's allowance.",
+  "engines": {
+    "vscode": "^1.104.0"
+  },
+  "type": "commonjs",
+  "main": "./extension.js",
+  "contributes": {
+    "languageModelChatProviders": [
+      {
+        "vendor": "copilot",
+        "displayName": "Fake Copilot"
+      }
+    ]
+  }
+}

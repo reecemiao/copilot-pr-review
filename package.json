@@ -1,0 +1,47 @@
+{
+  "name": "copilot-pr-review",
+  "displayName": "Copilot PR Review",
+  "description": "Asks GitHub Copilot about a pull request. The first step towards a tool for the whole pull request lifecycle.",
+  "version": "0.1.0",
+  "publisher": "reecemiao",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/reecemiao/copilot-pr-review.git"
+  },
+  "categories": [
+    "Other"
+  ],
+  "engines": {
+    "vscode": "^1.104.0"
+  },
+  "type": "module",
+  "main": "./dist/src/extension.js",
+  "files": [
+    "dist/src/**/*.js"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "copilotPrReview.askAboutPullRequest",
+        "title": "Ask Copilot About a Pull Request",
+        "category": "Copilot PR Review"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc",
+    "test": "npm run test:unit && npm run test:vscode",
+    "test:unit": "node --test \"test/unit/*.test.ts\"",
+    "test:vscode": "tsc && node test/vscode/run.ts",
+    "package": "vsce package --no-dependencies --skip-license",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.104.0",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "^7.1.2"
+  }
+}
