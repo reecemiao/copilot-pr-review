@@ -15,7 +15,9 @@ export async function pickModel(): Promise<vscode.LanguageModelChat | undefined>
     // "Auto" goes first, because the first one is what people get by just pressing Enter.
     .sort((a, b) => Number(b.id === 'auto') - Number(a.id === 'auto'))
     .map(model => ({ label: model.name, description: model.id, model }));
-  const item = await vscode.window.showQuickPick(items, { title: 'Which Copilot model should answer?' });
+  const item = await vscode.window.showQuickPick(items, {
+    title: 'Which Copilot model should review the pull request?',
+  });
   return item?.model;
 }
 
@@ -24,28 +26,27 @@ export async function askCopilot(
   model: vscode.LanguageModelChat,
   prompt: string,
   token: vscode.CancellationToken,
-  onText: (text: string) => void,
-): Promise<void> {
+): Promise<string> {
   const messages = [vscode.LanguageModelChatMessage.User(prompt)];
-  const justification = 'It sends the pull request you picked to Copilot and shows you the answer.';
-  let hasAnswer = false;
+  const justification = 'It sends the pull request you picked to Copilot, to find problems in it.';
+  let answer = '';
   try {
     const response = await model.sendRequest(messages, { justification }, token);
     for await (const text of response.text) {
-      hasAnswer ||= text.trim() !== '';
-      onText(text);
+      answer += text;
     }
   } catch (error) {
     throw new Error(explain(error), { cause: error });
   }
-  if (!hasAnswer) {
+  if (!answer.trim()) {
     throw new Error('Copilot sent an empty answer.');
   }
+  return answer;
 }
 
 function explain(error: unknown): string {
   if (error instanceof vscode.LanguageModelError && error.code === vscode.LanguageModelError.NoPermissions.name) {
-    return 'This extension isn’t allowed to use Copilot. Run the command again, and choose Allow when VS Code asks.';
+    return 'This extension isn’t allowed to use Copilot. Start the review again, and choose Allow when VS Code asks.';
   }
   // Copilot says itself what is wrong, such as a used-up allowance or too many requests.
   return `Copilot didn’t answer: ${error instanceof Error ? error.message : error}`;

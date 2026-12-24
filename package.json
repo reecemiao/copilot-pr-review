@@ -1,8 +1,8 @@
 {
   "name": "copilot-pr-review",
   "displayName": "Copilot PR Review",
-  "description": "Asks GitHub Copilot about a pull request. The first step towards a tool for the whole pull request lifecycle.",
-  "version": "0.1.0",
+  "description": "Review pull requests with GitHub Copilot: it finds problems, you pick, edit and post them as your own review.",
+  "version": "0.2.0",
   "publisher": "reecemiao",
   "private": true,
   "repository": {
@@ -18,22 +18,73 @@
   "type": "module",
   "main": "./dist/src/extension.js",
   "files": [
-    "dist/src/**/*.js"
+    "dist/src/**/*.js",
+    "dist/webview/**/*.js",
+    "webview/*.css"
   ],
   "contributes": {
     "commands": [
       {
-        "command": "copilotPrReview.askAboutPullRequest",
-        "title": "Ask Copilot About a Pull Request",
+        "command": "copilotPrReview.reviewPullRequest",
+        "title": "Review a Pull Request",
+        "category": "Copilot PR Review",
+        "icon": "$(link)"
+      },
+      {
+        "command": "copilotPrReview.refresh",
+        "title": "Refresh",
+        "category": "Copilot PR Review",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "copilotPrReview.signIn",
+        "title": "Sign In to GitHub",
         "category": "Copilot PR Review"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "copilotPrReview",
+          "title": "Copilot PR Review",
+          "icon": "$(git-pull-request)"
+        }
+      ]
+    },
+    "views": {
+      "copilotPrReview": [
+        {
+          "id": "copilotPrReview.pullRequests",
+          "name": "Pull Requests"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "copilotPrReview.pullRequests",
+        "contents": "See your own pull requests and the ones waiting for your review.\n[Sign In to GitHub](command:copilotPrReview.signIn)\nYou can also [review one by its URL](command:copilotPrReview.reviewPullRequest)."
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "copilotPrReview.reviewPullRequest",
+          "when": "view == copilotPrReview.pullRequests",
+          "group": "navigation@1"
+        },
+        {
+          "command": "copilotPrReview.refresh",
+          "when": "view == copilotPrReview.pullRequests",
+          "group": "navigation@2"
+        }
+      ]
+    }
   },
   "scripts": {
-    "compile": "tsc",
+    "compile": "tsc && tsc -p webview",
     "test": "npm run test:unit && npm run test:vscode",
     "test:unit": "node --test \"test/unit/*.test.ts\"",
-    "test:vscode": "tsc && node test/vscode/run.ts",
+    "test:vscode": "npm run compile && node test/vscode/run.ts",
     "package": "vsce package --no-dependencies --skip-license",
     "vscode:prepublish": "npm run compile"
   },
