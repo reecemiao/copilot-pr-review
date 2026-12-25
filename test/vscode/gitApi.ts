@@ -19,6 +19,11 @@ export async function answerFromGit(folder: string, method: string, path: string
   if (path === '/api/graphql') {
     return answerQuery(folder, input);
   }
+  const [, place, base, head] = /^\/repos\/([^/]+\/[^/]+)\/compare\/(.+)\.\.\.(\w+)$/.exec(path) ?? [];
+  if (place) {
+    const files = await listChanges(folder, place, decodeURIComponent(base), head).catch(() => undefined);
+    return files ? [200, { files }] : [404, { message: 'Not Found' }];
+  }
   const [, owner, repo, request] = /^\/repos\/([^/]+)\/([^/]+)\/git\/(.*)$/.exec(path) ?? [];
   if (!request) {
     return undefined;
@@ -40,6 +45,8 @@ export async function answerFromGit(folder: string, method: string, path: string
       });
       return [200, { tree }];
     }
+    case 'GET blobs':
+      return [200, await git(['cat-file', 'blob', name])];
     case 'GET commits':
       return [200, { tree: { sha: await git(['rev-parse', `${name}^{tree}`]) } }];
     case 'POST blobs':
@@ -67,13 +74,29 @@ export async function answerFromGit(folder: string, method: string, path: string
   return undefined;
 }
 
+/** Lists what a branch has changed since it left another one, the way GitHub does for a pull request. */
+export async function listChanges(folder: string, place: string, base: string, commit: string): Promise<object[]> {
+  const git = gitIn(join(folder, `${place}.git`));
+  const changes = await git(['diff', '--no-color', '--no-renames', '--full-index', `${base}...${commit}`]);
+  return changes.split(/^diff --git /m).slice(1).map(text => {
+    const [, filename] = /^a\/(.+?) b\//.exec(text)!;
+    const [, before, after] = /^index (\w+)\.\.(\w+)/m.exec(text)!;
+    const status = /^new file/m.test(text) ? 'added' : /^deleted file/m.test(text) ? 'removed' : 'modified';
+    const [patch] = /^@@ [^]*(?=\n)/m.exec(text) ?? [];
+    return { filename, status, sha: status === 'removed' ? before : after, ...(patch && { patch }) };
+  });
+}
+
 type RunGit = (args: string[], input?: string, index?: string) => Promise<string>;
 
 async function answerQuery(folder: string, { query, variables }: { query: string; variables: any }): Promise<Answer | undefined> {
   const files = [...query.matchAll(/(\w+): object\(oid: "(\w+)"\)/g)];
   if (files.length) {
     const git = gitIn(join(folder, variables.owner, `${variables.repo}.git`));
-    const texts = files.map(async ([, name, sha]) => [name, { text: await git(['cat-file', 'blob', sha]) }]);
+    const texts = files.map(async ([, name, sha]) => {
+      const text = await git(['cat-file', 'blob', sha]);
+      return [name, { text: text.slice(0, 512_000), isTruncated: text.length > 512_000 }];
+    });
     return [200, { data: { repository: Object.fromEntries(await Promise.all(texts)) } }];
   }
   if (!query.includes('createCommitOnBranch')) {
@@ -120,7 +143,7 @@ function gitIn(repository: string): RunGit {
     new Promise((resolve, reject) => {
       const env = { ...process.env, ...person, ...(index && { GIT_INDEX_FILE: index }) };
       const child = execFile('git', args, { cwd: repository, env, maxBuffer: 100_000_000 }, (error, output) =>
-        error ? reject(error) : resolve(args[0] === 'cat-file' ? output : output.trim()),
+        error ? reject(error) : resolve(['cat-file', 'diff'].includes(args[0]) ? output : output.trim()),
       );
       child.stdin!.end(input);
     });

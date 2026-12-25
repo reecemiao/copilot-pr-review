@@ -41,6 +41,26 @@ export const gitHub = {
   requests: [] as { request: string; token: string | undefined; body: string }[],
 };
 
+/** Answers with what has happened with a pull request since it was opened. Without anything here, that is nothing. */
+export function activity(changes: object = {}, repository: object = {}): Answer {
+  const pullRequest = {
+    title: 'Export orders',
+    state: 'OPEN',
+    isDraft: false,
+    mergeable: 'MERGEABLE',
+    baseRefName: 'main',
+    headRefOid: 'abc123',
+    reviewDecision: null,
+    reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+    reviews: { nodes: [] },
+    comments: { nodes: [] },
+    commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+    ...changes,
+  };
+  const ways = { mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true };
+  return [200, { data: { repository: { pullRequestTemplates: [], ...ways, pullRequest, ...repository } } }];
+}
+
 /** The list in the sidebar, as the extension gave it to VS Code. */
 export const list = {} as { view: vscode.TreeView<unknown>; items: vscode.TreeDataProvider<vscode.TreeItem> };
 
@@ -63,8 +83,8 @@ Object.assign(vscode.window, {
   showErrorMessage: async (message: string, ...buttons: string[]) => {
     person.errors.push([message, ...buttons].join(' | '));
   },
-  showWarningMessage: async (message: string, _options: vscode.MessageOptions, button: string) => {
-    person.questions.push(message);
+  showWarningMessage: async (message: string, { detail }: vscode.MessageOptions, button: string) => {
+    person.questions.push([message, detail, `[${button}]`].filter(Boolean).join('\n'));
     return person.confirms ? button : undefined;
   },
   withProgress: (_options: unknown, task: (progress: object, token: vscode.CancellationToken) => Promise<void>) =>

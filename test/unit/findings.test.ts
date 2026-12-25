@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { readAnswer } from '../../src/findings.ts';
 
 const files = [
-  { filename: 'src/b.ts', status: 'modified', patch: '@@ -1,2 +1,3 @@\n const a = 1;\n-old();\n+if (a) {\n+  run({});' },
-  { filename: 'src/a.ts', status: 'added', patch: '@@ -0,0 +1,2 @@\n+first();\n+second();' },
+  { filename: 'src/b.ts', status: 'modified', sha: 'b1', patch: '@@ -1,2 +1,3 @@\n const a = 1;\n-old();\n+if (a) {\n+  run({});' },
+  { filename: 'src/a.ts', status: 'added', sha: 'a1', patch: '@@ -0,0 +1,2 @@\n+first();\n+second();' },
 ];
 const finding = (changes: object) =>
   JSON.stringify({
@@ -50,6 +50,21 @@ test('reads objects that a model wraps, indents or fills with braces', () => {
   assert.equal(findings[0].place?.line, 3);
   assert.equal(findings[0].comment, 'Why `{` and `}`?');
   assert.ok(isComplete);
+});
+
+test('reads what Copilot thinks about earlier comments', () => {
+  const answer = [
+    '{"about":2,"isSolved":true,"reason":"The check is back."}',
+    finding({}),
+    '{"about":"3","isSolved":false,"reason":"Nothing has changed there."}',
+    summary,
+  ].join('\n');
+  const { verdicts, findings, isComplete } = readAnswer(answer, files);
+  assert.deepEqual([...verdicts], [
+    [2, { isSolved: true, reason: 'The check is back.' }],
+    [3, { isSolved: false, reason: 'Nothing has changed there.' }],
+  ]);
+  assert.deepEqual([findings.length, isComplete], [1, true]);
 });
 
 test('notices when a part of the answer is missing', () => {

@@ -35,7 +35,7 @@ export async function resetRepositories(): Promise<void> {
 }
 
 /** Moves and deletes many branches at once. */
-async function setRefs(place: string, changes: string[]): Promise<void> {
+export async function setRefs(place: string, changes: string[]): Promise<void> {
   const { path } = (await openGit()).git;
   const run = promisify(execFile)(path, ['update-ref', '--stdin'], { cwd: join(folder, place) });
   run.child.stdin!.end(`${changes.join('\n')}\n`);
@@ -50,6 +50,18 @@ export async function commit(subject: string, files: Record<string, string>, bod
   }
   await git('shop', 'add', '.');
   await git('shop', 'commit', '-q', '-m', subject, ...(body ? ['-m', body] : []));
+}
+
+/** Puts files on the main branch, here and on GitHub. */
+export async function putOnMain(files: Record<string, string>, fromStart = true): Promise<void> {
+  if (fromStart) {
+    await resetRepositories();
+  }
+  await git('shop', 'switch', '-q', 'main');
+  if (Object.keys(files).length) {
+    await commit('Add files', files);
+    await git('shop', 'push', '-q', 'origin', 'main');
+  }
 }
 
 /** Makes VS Code look at what Git did. By itself, it notices that only after a while. */

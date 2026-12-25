@@ -1,3 +1,5 @@
+import { alignLines } from '../webview/compareLines.ts';
+
 /** One line of a file's changes. An unchanged line has both numbers. */
 export interface DiffLine {
   /** Its number before the change. Added lines have none. */
@@ -100,4 +102,65 @@ export function undoPatch(content: string, hunks: Hunk[]): string {
     lines.splice((added[0]?.newLine ?? 1) - 1, added.length, ...removed.map(({ text }) => text));
   }
   return lines.join('\n');
+}
+
+/** A file at a commit, and what the pull request has changed in it until then. */
+export interface Version {
+  text: string;
+  patch: string;
+}
+
+/**
+ * Finds what is new in a file since an earlier version. What came from the main branch in the meantime, by a merge or a
+ * rebase, doesn't count, because it isn't part of the pull request.
+ */
+export function findNewHunks(earlier: Version, now: Version): Hunk[] {
+  const [changedBefore, changedNow] = [earlier, now].map(({ patch }) => parsePatch(patch).flatMap(({ lines }) => lines));
+  const addedBefore = new Set(changedBefore.filter(({ oldLine }) => !oldLine).map(({ newLine }) => newLine));
+  const addedNow = new Set(changedNow.filter(({ oldLine }) => !oldLine).map(({ newLine }) => newLine));
+  // The same line can be removed in several places.
+  const newlyRemoved = new Map<string, number>();
+  const count = (lines: DiffLine[], step: number) =>
+    lines
+      .filter(({ newLine }) => !newLine)
+      .forEach(({ text }) => newlyRemoved.set(text, (newlyRemoved.get(text) ?? 0) + step));
+  count(changedNow, 1);
+  count(changedBefore, -1);
+
+  let oldLine = 0;
+  let newLine = 0;
+  const lines = alignLines(earlier.text.split('\n'), now.text.split('\n')).flatMap(({ kind, text }): DiffLine[] => {
+    oldLine += kind === 'added' ? 0 : 1;
+    newLine += kind === 'removed' ? 0 : 1;
+    if (kind !== 'removed') {
+      const isNew = kind === 'added' && addedNow.has(newLine);
+      return [{ ...(!isNew && { oldLine: newLine }), newLine, text }];
+    }
+    if (addedBefore.has(oldLine)) {
+      return [{ oldLine, text }];
+    }
+    const left = newlyRemoved.get(text) ?? 0;
+    newlyRemoved.set(text, left - 1);
+    return left > 0 ? [{ oldLine, text }] : [];
+  });
+  return cutOut(lines);
+}
+
+/** Leaves only the changed lines, with a few around them. */
+function cutOut(lines: DiffLine[]): Hunk[] {
+  const around = 10;
+  const hunks: Hunk[] = [];
+  let end = 0;
+  for (const [index, { oldLine, newLine }] of lines.entries()) {
+    if (oldLine && newLine) {
+      continue;
+    }
+    const start = Math.max(end, index - around);
+    if (start > end || hunks.length === 0) {
+      hunks.push({ header: '@@ … @@', lines: [] });
+    }
+    end = index + around + 1;
+    hunks.at(-1)!.lines.push(...lines.slice(start, end));
+  }
+  return hunks;
 }

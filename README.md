@@ -1,12 +1,12 @@
 # copilot-pr-review
 VS Code extension for the whole pull request lifecycle: open, review, update and merge with help from GitHub Copilot, and keep the docs on GitHub Pages up to date.
 
-**So far, it opens and reviews pull requests, compares them with the docs, writes the first docs, and turns docs into a website.** Copilot writes the first version and looks for problems, and you decide what gets posted, committed or published. The website should work without GitHub Actions, but that still needs a test on your GitHub: [does GitHub Pages publish while GitHub Actions is off?](pages-test/README.md)
+**So far, it opens, reviews, updates and merges pull requests, compares them with the docs, writes the first docs, and turns docs into a website.** Copilot writes the first version and looks for problems, and you decide what gets posted, committed, merged or published. The website should work without GitHub Actions, but that still needs a test on your GitHub: [does GitHub Pages publish while GitHub Actions is off?](pages-test/README.md)
 
 ## Install it
 
 1. With Node.js 24.5 or later, run `npm install` and then `npm run package`.
-2. In the Extensions view of VS Code, open the **…** menu, choose **Install from VSIX…** and pick `copilot-pr-review-0.5.0.vsix`.
+2. In the Extensions view of VS Code, open the **…** menu, choose **Install from VSIX…** and pick `copilot-pr-review-0.6.0.vsix`.
 3. Sign in to Copilot in VS Code. Everything that Copilot writes for you uses some of your allowance.
 4. If your pull requests aren’t on github.com, add your GitHub address to the setting `github-enterprise.uris`, such as `https://octocat.ghe.com`. Before VS Code had that setting, it was `github-enterprise.uri`.
 
@@ -31,17 +31,46 @@ Good to know:
 ## Review a pull request
 
 1. Click the **Copilot PR Review** icon in the activity bar, and sign in to GitHub. The list shows the pull requests that are waiting for your review, and your own.
-2. Click one of them. For any other, run **Copilot PR Review: Review a Pull Request** from the Command Palette, and paste its URL. The branch doesn’t have to be checked out.
+2. Click one that is waiting for your review. For any other, run **Copilot PR Review: Review a Pull Request** from the Command Palette, and paste its URL. The branch doesn’t have to be checked out.
 3. Pick a Copilot model. The first time, VS Code asks whether the extension may use Copilot.
 4. A tab opens with the findings. Tick the ones that you want to post, and edit their wording if you like. The text below the code is what gets posted. The bold line above the code is only a title for you.
-5. Choose **Comment**, **Approve** or **Request changes**, and click **Post review**. On GitHub, it is one normal review under your name.
+5. Choose **Comment**, **Approve** or **Request changes**, and click **Post review**. On GitHub, it is one normal review under your name. Before you approve, the tab tells you when checks are failing or comments are still open.
+
+When you review the same pull request again:
+
+- You choose whether Copilot looks only at what is new since your last review, or at everything again.
+- Points that somebody has raised already, or that you decided not to post, don’t come up a second time.
+- The tab lists the comments that are still open, and says which ones look fixed. **Resolve** closes one of them on GitHub.
 
 Good to know:
 
 - Copilot can get line numbers wrong, so the extension looks up the code that Copilot quotes. When that code isn’t in the changes, the finding says so. GitHub can’t attach a comment to it then, but you can add it to the overall comment.
 - Copilot sees the changes and a few lines around them, and nothing else of the repository. In a very large pull request, the longest changes are left out. The tab tells you which files Copilot didn’t see.
 - The review belongs to the commit that Copilot saw. Commits that are pushed later aren’t part of it.
+- What is new also counts after a rebase. What only came in from the main branch doesn’t.
+- The extension remembers on your computer which points you didn’t post. On another computer, Copilot can bring them up again.
 - Closing the tab or VS Code discards everything that you haven’t posted.
+
+## Answer the comments on your pull request
+
+1. Click one of your own pull requests in the list. A tab shows the comments that wait for your answer. To let Copilot review your own changes instead, right-click the pull request and choose **Review a Pull Request**.
+2. Click **Draft fixes and replies**, and pick a Copilot model. For each comment, you get a reply, and a fix if the code should change. You can edit both, or write the replies without Copilot.
+3. Tick the fixes and the replies that you want to use, one by one.
+4. Click **Commit and reply**. The fixes become one commit on the branch of the pull request, and then the replies are sent.
+
+Good to know:
+
+- Nobody has run the fixes before you commit them. Pull the branch and test it.
+- Copilot sees the comments and the changed files, but no other files of the repository. It can’t add new files.
+- The reviewers decide when a comment is done, so a reply doesn’t resolve it.
+
+## Merge a pull request
+
+1. Click **Merge…** in the tab of a review or of your comments. You can also point at a pull request in the list and click the merge button next to it.
+2. If the repository allows several ways to merge, choose one.
+3. VS Code lists the open problems: failing or running checks, open comments, commits that you haven’t reviewed, conflicts, or a missing approval. Confirm if you want to merge anyway.
+
+GitHub’s own rules still apply. If the repository requires an approval, for example, GitHub turns the merge down without one.
 
 ## Check the docs of a pull request
 
@@ -90,8 +119,8 @@ Good to know:
 
 ## What it sends and where
 
-- **To Copilot:** when you start a review, the title, the description and the changes of that pull request. When you click **Write with Copilot**, your commit messages, the changes and the template. When you check the docs, the pull request and pages of the docs. When it writes the first docs, the names of all files and much of the code, but never files such as `.env`.
-- **To GitHub:** only what you send with **Post review**, **Open pull request**, **Commit to the pull request**, **Send as a comment** or **Publish docs**. The sign-in would allow more, because GitHub has no narrower permission for private repositories.
+- **To Copilot:** when you start a review, the title, the description, the changes and the comments of that pull request. When you click **Draft fixes and replies**, the open comments and the changed files. When you click **Write with Copilot**, your commit messages, the changes and the template. When you check the docs, the pull request and pages of the docs. When it writes the first docs, the names of all files and much of the code, but never files such as `.env`.
+- **To GitHub:** only what you send with **Post review**, **Resolve**, **Commit and reply**, **Merge**, **Open pull request**, **Commit to the pull request**, **Send as a comment** or **Publish docs**. The sign-in would allow more, because GitHub has no narrower permission for private repositories.
 
 ## When something goes wrong
 
@@ -104,7 +133,9 @@ Good to know:
 | GitHub can’t find …, or your account can’t see it. | If you use several GitHub accounts, run **Manage Extension Account Preferences** from the Command Palette, and pick the right one. |
 | GitHub answered 422: … | GitHub turned down what you wanted to post, and the rest of the message says why. Everything you wrote is still in the tab. |
 | Git can’t push … | The rest of the message is Git’s reason. Often, somebody else pushed to the same branch, and you have to pull first. |
-| GitHub answered: Expected branch to point to … | Somebody has pushed to the pull request since you checked its docs. Check them again. |
+| GitHub answered: Expected branch to point to … | Somebody has pushed to the pull request in the meantime. Let Copilot draft the fixes or check the docs again. |
+| … has changed, so this edit doesn’t fit anymore. | You have committed another change of the same lines. Let Copilot look at the file again. |
+| GitHub answered 405: … | GitHub doesn’t merge the pull request, and the rest of the message says why. Often, an approval is missing or a check hasn’t passed. |
 | GitHub answered 422: Reference already exists | There is a branch with that name already. Choose another name for the new one. |
 | Your account can’t change … | You need permission to push to that repository. |
 | Git ignores …, so the website would never get it. | A rule in your `.gitignore` covers this file. If the rule is `site/`, for example, `/site/` leaves `docs/site` alone. |

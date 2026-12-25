@@ -8,6 +8,11 @@ interface Actions {
   openDiff: (finding: Finding) => Promise<void>;
   /** Returns the page where GitHub shows the posted review. */
   post: (choice: Choice) => Promise<string>;
+  /** Takes one of the earlier comments, by its position. */
+  resolve: (comment: number) => Promise<void>;
+  /** Lists what speaks against approving right now. */
+  findProblems: () => Promise<string[]>;
+  merge: () => Promise<void>;
   showError: (error: unknown) => void;
 }
 
@@ -27,6 +32,7 @@ const body = `
           Approve
           <span class="hint">Ready to merge</span>
         </label>
+        <div id="problems" role="status"></div>
         <label>
           <input type="radio" name="decision" value="REQUEST_CHANGES">
           Request changes
@@ -41,6 +47,8 @@ const body = `
       <ul id="selected"></ul>
       <button id="post">Post review</button>
       <p id="result" role="status"></p>
+      <button id="merge" class="secondary">Merge…</button>
+      <p class="hint">You see open problems first, and then confirm.</p>
     </aside>
 `;
 
@@ -57,10 +65,21 @@ export function openReviewTab(extension: vscode.Uri, review: Review, actions: Ac
           await actions.openDiff(review.findings[message.finding]);
         } else if (message.type === 'post') {
           tellPage({ type: 'posted', url: await actions.post(message.choice) });
+        } else if (message.type === 'resolve') {
+          await actions.resolve(message.comment);
+          tellPage({ type: 'resolved', comment: message.comment });
+        } else if (message.type === 'findProblems') {
+          tellPage({ type: 'problems', problems: await actions.findProblems() });
+        } else if (message.type === 'merge') {
+          await actions.merge();
         }
       } catch (error) {
         if (message.type === 'post') {
           tellPage({ type: 'notPosted', reason: messageOf(error) });
+        } else if (message.type === 'resolve') {
+          tellPage({ type: 'notResolved', comment: message.comment });
+        } else if (message.type === 'findProblems') {
+          tellPage({ type: 'problems', problems: ['The checks and comments can’t be read right now.'] });
         }
         actions.showError(error);
       }

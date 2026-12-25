@@ -1,10 +1,13 @@
 import * as vscode from 'vscode';
+import { answerComments } from './answerComments.ts';
 import { messageOf, type App } from './app.ts';
 import { registerDiffEditor } from './diffEditor.ts';
 import { checkDocsOf } from './docsCheck.ts';
 import { openDocsWebsite } from './docsWebsite.ts';
 import { writeFirstDocs } from './firstDocs.ts';
 import { GitHubError } from './gitHub.ts';
+import { openDismissed } from './history.ts';
+import { mergePullRequest } from './merge.ts';
 import { prepareNewPullRequest } from './newPullRequest.ts';
 import { parsePullRequestUrl, type PullRequestLocation } from './pullRequest.ts';
 import { showPullRequestList, type Item } from './pullRequestList.ts';
@@ -12,10 +15,10 @@ import { reviewPullRequest } from './review.ts';
 import { homeAddress, signIn, UnknownAddressError } from './signIn.ts';
 
 export function activate(context: vscode.ExtensionContext): void {
-  const { extensionUri } = context;
+  const { extensionUri, globalState } = context;
   const log = vscode.window.createOutputChannel('Copilot PR Review', { log: true });
   const refreshList = showPullRequestList(context);
-  const app: App = { extensionUri, log, showError, refreshList };
+  const app: App = { extensionUri, log, showError, refreshList, dismissed: openDismissed(globalState) };
   const register = (command: string, run: (argument: unknown) => Promise<void> | void) =>
     vscode.commands.registerCommand(command, async argument => {
       try {
@@ -32,6 +35,18 @@ export function activate(context: vscode.ExtensionContext): void {
       const location = await findPullRequest(argument, 'Review a Pull Request');
       if (location) {
         await reviewPullRequest(app, location);
+      }
+    }),
+    register('copilotPrReview.answerComments', async argument => {
+      const location = await findPullRequest(argument, 'Answer the Comments on a Pull Request');
+      if (location) {
+        await answerComments(app, location);
+      }
+    }),
+    register('copilotPrReview.mergePullRequest', async argument => {
+      const location = await findPullRequest(argument, 'Merge a Pull Request');
+      if (location) {
+        await mergePullRequest(app, location);
       }
     }),
     register('copilotPrReview.checkDocs', async argument => {

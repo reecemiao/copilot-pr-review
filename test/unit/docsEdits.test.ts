@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyEdits, isDocsPage, readEdits, writeComment } from '../../src/docsEdits.ts';
-import { compareLines } from '../../webview/compareLines.ts';
+import { isDocsPage, readEdits, writeComment } from '../../src/docsEdits.ts';
 
 const orders = '# Orders\n\nThe export holds all orders.\nIt is a CSV file.\n\n## Limits\n\nOne export a day.\n';
 const pages = new Map([
@@ -57,38 +56,6 @@ test('notices an answer that broke off', () => {
   assert.equal(readEdits(lines(since), pages).isComplete, false, 'without the summary at the end');
   assert.equal(readEdits(lines({ file: 'docs/orders.md', old: 1 }, summary), pages).isComplete, false);
   assert.deepEqual(readEdits(lines(summary), pages), { edits: [], unplaced: 0, isComplete: true, summary: summary.summary });
-});
-
-test('makes the new versions of pages', () => {
-  const edit = (path: string, before: string, after: string) => ({ path, before, after, reason: '' });
-  const files = applyEdits(
-    [
-      edit('docs/orders.md', 'One export a day.', 'Two exports\na day.'),
-      edit('docs/new.md', '', '# New\n'),
-      edit('docs/orders.md', 'The export holds all orders.\n', ''),
-      edit('README.md', '# Shop', '# Shop\n\nIt sells $& and $1.'),
-    ],
-    pages,
-  );
-  assert.deepEqual(files, [
-    { path: 'docs/orders.md', content: '# Orders\n\nIt is a CSV file.\n\n## Limits\n\nTwo exports\na day.\n' },
-    { path: 'docs/new.md', content: '# New\n' },
-    { path: 'README.md', content: '# Shop\r\n\r\nIt sells $& and $1.\r\n\r\nRun it.\r\nRun it.\r\n' },
-  ]);
-  const overlap = [edit('docs/orders.md', 'holds all orders.\nIt is', ''), edit('docs/orders.md', 'It is a CSV file.', '')];
-  assert.throws(() => applyEdits(overlap, pages), /change the same passage in docs\/orders\.md/);
-  assert.throws(() => applyEdits([edit('docs/orders.md', 'Gone.', '')], pages), /docs\/orders\.md has changed/);
-});
-
-test('shows only what changes', () => {
-  const show = (before: string, after: string) =>
-    compareLines(before, after).map(({ kind, text }) => ({ added: '+', removed: '-', unchanged: ' ' })[kind] + text);
-  assert.deepEqual(show('a\nb\nc\nd\ne', 'a\nb\nX\nd\ne'), [' b', '-c', '+X', ' d']);
-  assert.deepEqual(show('a\nb', 'a\nb\nc'), [' b', '+c']);
-  assert.deepEqual(show('a\na', 'a'), [' a', '-a']);
-  assert.deepEqual(show('a\r\nb\r\n', 'a\nc\n'), [' a', '-b', '+c']);
-  assert.deepEqual(show('', 'a\n\nb\n'), ['+a', '+', '+b']);
-  assert.deepEqual(show('a', ''), ['-a']);
 });
 
 test('writes a comment that GitHub shows as a comparison', () => {

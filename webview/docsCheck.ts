@@ -1,17 +1,16 @@
 // The page in the tab with the edits that Copilot drafts for the docs.
 import type { DocsCheck, DocsEdit, MessageFromDocsCheck, MessageToDocsCheck, PickedEdits } from '../src/messages.ts';
-import { compareLines } from './compareLines.ts';
 import { byId, element, onMessage, readData, tellExtension } from './dom.ts';
+import { editableChange } from './editableChange.ts';
 
 const check = readData<DocsCheck>();
 const result = byId('result');
 const message = byId<HTMLInputElement>('message');
 
 /** For each edit, whether it is picked, the text as the person left it, and what has become of it. */
-const controls = check.edits.map(({ path, after }) => ({
+const controls = check.edits.map(({ path, before, after }) => ({
   checkbox: element('input', { type: 'checkbox', ariaLabel: `Use the edit of ${path}`, onchange: showSelected }),
-  editor: element('textarea', { value: after, ariaLabel: `New text for ${path}`, hidden: true }),
-  toggle: element('button', { className: 'link' }, 'Edit text'),
+  ...editableChange(before, after, `New text for ${path}`, 'prose'),
   state: element('strong', {}),
 }));
 
@@ -33,10 +32,13 @@ onMessage<MessageToDocsCheck>(answer => {
     const isCommit = answer.type === 'committed';
     const news = isCommit ? 'Committed' : 'Sent';
     for (const { edit } of answer.edits) {
-      const { checkbox, toggle, state } = controls[edit];
+      const { checkbox, finish, state } = controls[edit];
       checkbox.checked = false;
-      // A committed edit is part of the page now, so there is nothing left to do with it.
-      checkbox.hidden = toggle.hidden = isCommit;
+      if (isCommit) {
+        // It is part of the page now, so there is nothing left to do with it.
+        checkbox.hidden = true;
+        finish();
+      }
       state.textContent = news;
     }
     showSelected();
@@ -50,16 +52,7 @@ onMessage<MessageToDocsCheck>(answer => {
 
 function showEdit(edit: DocsEdit, index: number): HTMLElement {
   const { path, reason, before } = edit;
-  const { checkbox, editor, toggle, state } = controls[index];
-  const change = element('div', { className: 'snippet prose' }, showChange(before, editor.value));
-  toggle.onclick = () => {
-    const isDone = !editor.hidden;
-    editor.hidden = isDone;
-    change.hidden = !isDone;
-    change.replaceChildren(showChange(before, editor.value));
-    toggle.textContent = isDone ? 'Edit text' : 'Done';
-    editor.focus();
-  };
+  const { checkbox, comparison, editor, toggle, state } = controls[index];
   editor.oninput = () => {
     // Whoever rewrites an edit wants to use it.
     checkbox.checked = true;
@@ -72,22 +65,10 @@ function showEdit(edit: DocsEdit, index: number): HTMLElement {
     checkbox,
     element('header', {}, ...facts),
     element('h3', {}, reason),
-    change,
+    comparison,
     editor,
     ...(!before && check.hasMenu ? [element('p', { className: 'hint' }, 'The menu of the docs website gets a link to it, too.')] : []),
   );
-}
-
-function showChange(before: string, after: string): HTMLElement {
-  const rows = compareLines(before, after).map(({ kind, text }) =>
-    element(
-      'tr',
-      { className: kind },
-      element('td', {}, { added: '+', removed: '-', unchanged: ' ' }[kind]),
-      element('td', {}, text),
-    ),
-  );
-  return element('table', {}, element('tbody', {}, ...rows));
 }
 
 function showSelected(): void {

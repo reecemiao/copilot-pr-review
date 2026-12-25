@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { gitHub, hasTab, list, openWebsite, page, person, until, type FakeCopilot } from './fakes.ts';
-import { branch, commit, folder, git, posts, refreshGit, resetRepositories, start } from './repositories.ts';
+import { branch, commit, folder, git, posts, putOnMain, refreshGit, resetRepositories, start } from './repositories.ts';
 
 const docs = {
   'docs/README.md': '# Shop docs\n\nHow to [set it up](guide/set-up.md), and [the code](../export.ts).\n',
@@ -521,17 +521,6 @@ async function openSetup(files?: Record<string, string>, fromStart = true): Prom
 
 async function isOnMain(): Promise<boolean> {
   return folder !== '' && (await git('shop', 'branch', '--show-current')) === 'main';
-}
-
-async function putOnMain(files: Record<string, string>, fromStart = true): Promise<void> {
-  if (fromStart) {
-    await resetRepositories();
-  }
-  await git('shop', 'switch', '-q', 'main');
-  if (Object.keys(files).length) {
-    await commit('Add files', files);
-    await git('shop', 'push', '-q', 'origin', 'main');
-  }
 }
 
 /** Leaves files in the working folder that nobody has committed. */

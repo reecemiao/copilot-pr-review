@@ -73,30 +73,47 @@ function onlyFiles(entries: TreeEntry[]): RemoteFile[] {
 
 /** Reads the text of many files at once. */
 export async function readTexts(
-  { origin, owner, repo }: RepositoryLocation,
+  location: RepositoryLocation,
   accessToken: string,
   files: { sha: string }[],
   signal?: AbortSignal,
 ): Promise<string[]> {
+  const { origin, owner, repo } = location;
   const batchSize = 100;
   const batches = Array.from({ length: Math.ceil(files.length / batchSize) }, (_, index) =>
     files.slice(index * batchSize, (index + 1) * batchSize),
   );
   const read = async (batch: { sha: string }[]) => {
-    const fields = batch.map(({ sha }, index) => `f${index}: object(oid: "${sha}") { ... on Blob { text } }`);
+    const fields = batch.map(({ sha }, index) => `f${index}: object(oid: "${sha}") { ... on Blob { text isTruncated } }`);
     const text = `query ($owner: String!, $repo: String!) {
       repository(owner: $owner, name: $repo) { ${fields.join('\n')} }
     }`;
-    const { repository } = await query<{ repository: Record<string, { text: string | null } | null> }>(
+    const { repository } = await query<{ repository: Record<string, { text: string | null; isTruncated: boolean } | null> }>(
       origin,
       accessToken,
       text,
       { owner, repo },
       signal,
     );
-    return batch.map((_, index) => repository[`f${index}`]?.text ?? '');
+    return Promise.all(
+      batch.map(async ({ sha }, index) => {
+        const file = repository[`f${index}`];
+        // This interface cuts off long texts. The other one doesn't, but it gives only one at a time.
+        return file?.isTruncated ? readWholeText(location, accessToken, sha, signal) : (file?.text ?? '');
+      }),
+    );
   };
   return (await Promise.all(batches.map(read))).flat();
+}
+
+async function readWholeText(
+  location: RepositoryLocation,
+  accessToken: string,
+  sha: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const headers = { accept: 'application/vnd.github.raw+json' };
+  return (await send(`${repositoryUrl(location)}/git/blobs/${sha}`, accessToken, { headers, signal })).text();
 }
 
 export async function createBranch(

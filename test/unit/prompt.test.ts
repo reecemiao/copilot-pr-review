@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parsePatch } from '../../src/diff.ts';
 import {
+  buildAnswerPrompt,
   buildDocsPrompt,
   buildDraftPrompt,
   buildFirstDocsPrompt,
@@ -17,27 +19,104 @@ const pullRequest: PullRequest = {
   body: 'Adds a CSV export.',
   state: 'open',
   user: { login: 'octocat' },
+  base: { ref: 'main' },
   head: { sha: 'abc123', ref: 'export-orders', repo: null },
 };
 const file = (filename: string, lines: number): ChangedFile => ({
   filename,
   status: 'added',
+  sha: '1',
   patch: `@@ -0,0 +1,${lines} @@${'\n+0123456789'.repeat(lines)}`,
 });
 const fourCharactersPerToken = async (text: string) => text.length / 4;
-const review = (files: ChangedFile[], changes = {}) => (maxCharacters: number) =>
-  buildReviewPrompt({ ...pullRequest, ...changes }, files, maxCharacters);
+const nothing = { comments: [], dismissed: [], isFollowUp: false };
+const review = (files: ChangedFile[], changes = {}, history = {}) => (maxCharacters: number) => {
+  const everything = files.map(file => ({ file, hunks: parsePatch(file.patch ?? '') }));
+  return buildReviewPrompt({ ...pullRequest, ...changes }, everything, { ...nothing, ...history }, maxCharacters);
+};
+const by = (author: string, text: string) => ({ author, isMine: false, text, url: '' });
+const comments = [
+  { place: { path: 'src/export.ts', line: 9, snippet: [{ oldLine: 8, text: 'b();' }, { newLine: 9, text: 'c();' }] }, talk: [by('mika', 'Why\nc?'), by('octocat', 'It is faster.')] },
+  { place: { path: 'src/old.ts', snippet: [] }, talk: [by('sora', 'This crashes.')] },
+  { talk: [by('mika', 'Please add a test.')] },
+];
 
 test('gives Copilot the text and the numbered changes', () => {
   const { prompt, unseen } = review([
-    { filename: 'src/export.ts', status: 'modified', patch: '@@ -8,3 +9,3 @@ class Shop {\n a();\n-b();\r\n+c();\r\n d();' },
-    { filename: 'logo.png', status: 'added' },
-    { filename: 'moved.ts', status: 'renamed' },
+    { filename: 'src/export.ts', status: 'modified', sha: '1', patch: '@@ -8,3 +9,3 @@ class Shop {\n a();\n-b();\r\n+c();\r\n d();' },
+    { filename: 'logo.png', status: 'added', sha: '2' },
+    { filename: 'moved.ts', status: 'renamed', sha: '3' },
   ])(100_000);
   assert.match(prompt, /# Title\nExport orders\n\n# Description\nAdds a CSV export\./);
   assert.ok(prompt.includes('## src/export.ts (modified)\n@@ -8,3 +9,3 @@ class Shop {\n9| a();\n9|-b();\n10|+c();\n11| d();\n'));
   assert.match(prompt, /which are not shown\nlogo\.png\n/);
   assert.deepEqual(unseen, ['logo.png'], 'a file that only moved has nothing to see');
+  assert.doesNotMatch(prompt, /older version|so far|decided against|"about"/, 'nothing about a history when there is none');
+});
+
+test('tells Copilot what people have said and decided already', () => {
+  const open = { comments: comments.map((comment, index) => ({ ...comment, isResolved: index === 1 })) };
+  const dismissed = [{ path: 'src/export.ts', text: 'No header. The file\nhas none.' }];
+  const { prompt } = review([file('a.ts', 1)], {}, { ...open, dismissed, isFollowUp: true })(100_000);
+  assert.ok(prompt.includes(`# Comments so far
+
+Comment 1 (open) on src/export.ts, line 9:
+  -b();
+  +c();
+mika: Why c?
+octocat: It is faster.
+
+Comment 2 (resolved) on src/old.ts, a line that has changed since:
+sora: This crashes.
+
+Comment 3 (open) on the whole pull request:
+mika: Please add a test.
+
+# What the reviewer has decided against
+- src/export.ts: No header. The file has none.
+
+# Changes
+`), prompt);
+  assert.match(prompt, /older version[^]*Don't report any of that again[^]*\{"about":1,"isSolved":true/);
+  const resolved = { comments: [{ ...comments[0], isResolved: true }] };
+  assert.doesNotMatch(review([file('a.ts', 1)], {}, resolved)(100_000).prompt, /"about"/, 'there is nothing left to solve');
+});
+
+test('fits a review with a very long history', async () => {
+  const many = Array.from({ length: 2_000 }, () => ({ ...comments[0], isResolved: true, talk: [by('mika', 'Why? '.repeat(500))] }));
+  const dismissed = Array.from({ length: 2_000 }, () => ({ path: 'a.ts', text: 'No. '.repeat(500) }));
+  const { tokens, unseen } = await fitPrompt(review([file('a.ts', 100)], {}, { comments: many, dismissed }), 20_000, fourCharactersPerToken);
+  assert.ok(tokens <= 20_000, `${tokens} tokens`);
+  assert.deepEqual(unseen, []);
+});
+
+test('gives Copilot the comments and the code for answers', () => {
+  const files = new Map([['src/export.ts', 'a();\r\nc();\r\n'], ['src/other.ts', 'other();\n'], ['long.json', 'x'.repeat(90_000)]]);
+  const wanted = [comments[0], comments[2]].map((comment, index) => ({ comment, index: index * 2 }));
+  const { prompt, unseen } = buildAnswerPrompt(pullRequest, wanted, files, 50_000);
+  assert.match(prompt, /# Title of the pull request\nExport orders\n\n# Its description\nAdds a CSV export\./);
+  // Here, Copilot has to do what the comments say, so it gets every word of them.
+  assert.ok(prompt.includes('Comment 1 on src/export.ts, line 9:\n  -b();\n  +c();\nmika: Why\nc?\noctocat: It is faster.\n\nComment 3 on the whole'));
+  const suggestion = `${'Please. '.repeat(200)}\n\n\`\`\`suggestion\n  a();\n  b();\n\`\`\``;
+  const long = { comment: { talk: [by('mika', suggestion)] }, index: 0 };
+  assert.ok(buildAnswerPrompt(pullRequest, [long], files, 50_000).prompt.includes(`mika: ${suggestion}\n`));
+  assert.ok(prompt.includes('<file path="src/export.ts">\na();\nc();\n\n</file>\n\n<file path="src/other.ts">\nother();\n\n</file>'));
+  assert.deepEqual(unseen, ['long.json']);
+  assert.match(prompt, /which are not shown\nlong\.json/);
+});
+
+test('shows only the parts of a very long file that have comments', async () => {
+  const text = Array.from({ length: 50_000 }, (_, index) => `line ${index + 1}`).join('\n');
+  const at = (line: number) => ({ place: { path: 'long.ts', line, snippet: [] }, talk: [by('mika', 'Why?')] });
+  const wanted = [at(1_000), at(1_200), at(40_000)].map((comment, index) => ({ comment, index }));
+  const build = (maxCharacters: number) => buildAnswerPrompt(pullRequest, wanted, new Map([['long.ts', text]]), maxCharacters);
+  const { prompt, unseen, tokens } = await fitPrompt(build, 20_000, fourCharactersPerToken);
+  assert.ok(tokens <= 20_000, `${tokens} tokens`);
+  assert.deepEqual(unseen, []);
+  const shown = prompt.split('\n').filter(line => /^line \d+$|left out here/.test(line));
+  assert.deepEqual(shown.filter((line, index) => /left/.test(line) || /left/.test(shown[index - 1] ?? '') || /left/.test(shown[index + 1] ?? '')), [
+    '[Some lines are left out here.]', 'line 850', 'line 1350', '[Some lines are left out here.]', 'line 39850', 'line 40150', '[Some lines are left out here.]',
+  ]);
 });
 
 test('leaves out the longest changes when there isn’t room for everything', async () => {
@@ -69,7 +148,7 @@ test('never counts a whole huge pull request', async () => {
 
 test('says so when there is nothing that Copilot could see', async () => {
   const message = /binary or too long/;
-  assert.throws(() => review([{ filename: 'logo.png', status: 'added' }])(100_000), { message });
+  assert.throws(() => review([{ filename: 'logo.png', status: 'added', sha: '1' }])(100_000), { message });
   await assert.rejects(fitPrompt(review([file('huge.json', 100_000)]), 20_000, fourCharactersPerToken), { message });
 });
 
@@ -139,8 +218,8 @@ test('takes a draft apart', () => {
 
 test('gives Copilot a change and the docs', () => {
   const files = [
-    { filename: 'src/export.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a();\n+b();' },
-    { filename: 'logo.png', status: 'added' },
+    { filename: 'src/export.ts', status: 'modified', sha: '1', patch: '@@ -1 +1 @@\n-a();\n+b();' },
+    { filename: 'logo.png', status: 'added', sha: '2' },
   ];
   const pages = new Map([['README.md', '# Shop'], ['docs/exports.md', '# Exports\n\nOne file.']]);
   const { prompt, unseen } = buildDocsPrompt(pullRequest, files, pages, 100_000);
@@ -152,7 +231,7 @@ test('gives Copilot a change and the docs', () => {
 });
 
 test('keeps the pages that have the most to do with a change', async () => {
-  const change = { filename: 'src/order-export.ts', status: 'modified', patch: '@@ -1 +1 @@\n-const maxRows = 10;\n+const maxRows = 20;' };
+  const change = { filename: 'src/order-export.ts', status: 'modified', sha: '1', patch: '@@ -1 +1 @@\n-const maxRows = 10;\n+const maxRows = 20;' };
   const filler = 'The shop has many pages, and const is a word on all of them. ';
   const pages = new Map(Array.from({ length: 200 }, (_, index) => [`docs/page-${index}.md`, filler.repeat(20)]));
   pages.set('docs/limits.md', `${filler.repeat(20)}An export stops after maxRows rows.`);
@@ -171,7 +250,7 @@ test('keeps the pages that have the most to do with a change', async () => {
 
 test('says so when there is nothing to compare', () => {
   const pages = new Map([['README.md', '# Shop']]);
-  assert.throws(() => buildDocsPrompt(pullRequest, [{ filename: 'logo.png', status: 'added' }], pages, 100_000), /can’t compare/);
+  assert.throws(() => buildDocsPrompt(pullRequest, [{ filename: 'logo.png', status: 'added', sha: '1' }], pages, 100_000), /can’t compare/);
   assert.throws(() => buildDocsPrompt(pullRequest, [file('a.ts', 1)], new Map([['README.md', 'x'.repeat(9_000)]]), 5_000), /can’t compare/);
 });
 

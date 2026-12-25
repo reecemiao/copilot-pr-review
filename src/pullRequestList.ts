@@ -8,9 +8,10 @@ export interface Item extends vscode.TreeItem {
   url?: string;
 }
 
+/** The command is what a click on a pull request does. */
 const groups = [
-  { label: 'Waiting for your review', filter: 'review-requested:@me' },
-  { label: 'Created by you', filter: 'author:@me' },
+  { label: 'Waiting for your review', filter: 'review-requested:@me', command: 'copilotPrReview.reviewPullRequest' },
+  { label: 'Created by you', filter: 'author:@me', command: 'copilotPrReview.answerComments' },
 ];
 
 /** Shows a person's pull requests in the sidebar. Returns a function that loads them again. */
@@ -54,7 +55,7 @@ export function showPullRequestList(context: vscode.ExtensionContext): () => voi
         label: groups[index].label,
         description: total > pullRequests.length ? `${pullRequests.length} of ${total}` : `${total}`,
         collapsibleState: vscode.TreeItemCollapsibleState[total ? 'Expanded' : 'None'],
-        children: pullRequests.map(showPullRequest),
+        children: pullRequests.map(pullRequest => showPullRequest(pullRequest, groups[index].command)),
       }));
     } catch (error) {
       view.message = error instanceof Error ? error.message : String(error);
@@ -63,14 +64,14 @@ export function showPullRequestList(context: vscode.ExtensionContext): () => voi
   }
 }
 
-function showPullRequest({ title, html_url, draft, user }: FoundPullRequest): Item {
+function showPullRequest({ title, html_url, draft, user }: FoundPullRequest, command: string): Item {
   const { owner, repo, number } = parsePullRequestUrl(html_url)!;
   return {
     label: title,
     description: `${repo}#${number}`,
     tooltip: `${title}\n${owner}/${repo}#${number} by ${user?.login ?? 'a deleted account'}`,
     iconPath: new vscode.ThemeIcon(draft ? 'git-pull-request-draft' : 'git-pull-request'),
-    command: { command: 'copilotPrReview.reviewPullRequest', title: 'Review', arguments: [html_url] },
+    command: { command, title: 'Open', arguments: [html_url] },
     url: html_url,
     contextValue: 'pullRequest',
   };

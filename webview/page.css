@@ -4,6 +4,7 @@
 .minor { --severity: var(--vscode-editorInfo-foreground); }
 .note { --severity: var(--vscode-foreground); }
 .edit { --severity: var(--vscode-editorInfo-foreground); }
+.solved { --severity: var(--vscode-charts-green); }
 
 body {
   display: grid;
@@ -115,15 +116,17 @@ article > input:checked::after {
   transform: rotate(45deg);
 }
 
-article > header {
+article header {
   display: flex;
   flex-wrap: wrap;
   gap: 0 14px;
 }
 
-article > header strong { color: var(--severity); }
-article > header strong ~ button:first-of-type { margin-left: auto; }
-article > header strong:empty { display: none; }
+article header h3 { margin: 0; }
+article header strong { color: var(--severity); }
+article header button:first-of-type, article header a { margin-left: auto; }
+article header button:not([hidden]) ~ a { margin-left: 0; }
+article header strong:empty { display: none; }
 
 .snippet {
   overflow-x: auto;
@@ -155,6 +158,8 @@ article > header strong:empty { display: none; }
 .removed { background: var(--vscode-diffEditor-removedLineBackground); }
 
 .comment { margin-top: 8px; }
+h3 + .comment, h3 + textarea { margin-top: 0; }
+.reason { margin-bottom: 8px; }
 code { font-family: var(--vscode-editor-font-family); }
 figure { margin: 8px 0 0; border: 1px solid var(--border); }
 figcaption { padding: 2px 1.5ch; border-bottom: 1px solid var(--border); color: var(--vscode-descriptionForeground); }
@@ -232,6 +237,7 @@ textarea, input[type='text'] {
 }
 
 textarea { min-height: 4lh; resize: vertical; field-sizing: content; }
+textarea.code { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); white-space: pre; tab-size: 4; }
 #body { min-height: 16lh; }
 
 button {
@@ -264,6 +270,12 @@ button.link {
 button.link:hover { text-decoration: underline; }
 button:disabled, textarea:disabled, input[type='text']:disabled { opacity: 0.6; cursor: default; }
 :focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+
+/* The answers to comments: a checkbox for the fix, and one for the reply */
+#draft-notes { margin-bottom: 24px; }
+article > input:not(:first-child), article > input:not(:first-child) + div { margin-top: 16px; }
+article > input + div > h3 { margin-top: 0; }
+#with-fix .hint { margin-top: 0; }
 
 /* The docs check */
 #summary { margin: 12px 0 24px; }
@@ -307,5 +319,6 @@ aside h3 { margin: 20px 0 0; }
 #selected { margin: 0; padding: 0; list-style: none; }
 #selected li { margin-top: 8px; padding-left: 10px; border-left: 4px solid var(--severity); }
 #commits { margin: 8px 0 0; padding-left: 18px; }
-#post, #open { width: 100%; margin-top: 20px; }
+#post, #open, #send, #merge { width: 100%; margin-top: 20px; }
+#merge + .hint { margin-top: 8px; }
 #action .hint, #drafted, #result { margin-top: 8px; }

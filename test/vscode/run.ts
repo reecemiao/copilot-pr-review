@@ -1,5 +1,5 @@
 // Starts VS Code with this extension and a fake Copilot, and runs suite.ts inside it. Several windows share the tests.
-import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
@@ -17,6 +17,8 @@ async function runWindow(window: number): Promise<void> {
   const reportFile = join(folder, 'report.txt');
   const logFile = join(folder, 'vscode.log');
   mkdirSync(folder, { recursive: true });
+  // What the extension remembers belongs to the run before.
+  rmSync(join(folder, 'user-data', 'User', 'globalStorage'), { recursive: true, force: true });
   writeFileSync(reportFile, '');
   const log = createWriteStream(logFile);
   let problem = '';

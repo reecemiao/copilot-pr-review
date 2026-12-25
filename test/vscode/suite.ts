@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import * as vscode from 'vscode';
 import { docsTests } from './docs.ts';
-import { gitHub, hasTab, list, page, person, startGitHub, until, type FakeCopilot } from './fakes.ts';
+import { activity, gitHub, hasTab, list, page, person, startGitHub, until, type FakeCopilot } from './fakes.ts';
+import { laterRoundsTests } from './laterRounds.ts';
 import { newPullRequestTests } from './newPullRequest.ts';
 import { removeRepositories } from './repositories.ts';
 
@@ -111,6 +112,7 @@ const tests: Record<string, (copilot: FakeCopilot) => Promise<void>> = {
   'approves without a comment': async () => {
     await review();
     await page('[value=APPROVE]', 'click');
+    await until(async () => (await page('#problems'))[0] === 'No check has failed, and no comment is open.');
     await page('#post', 'click');
     await until(async () => postedReviews().length === 1);
     assert.deepEqual(postedReviews(), [{ commit_id: 'abc123', event: 'APPROVE', body: '', comments: [] }]);
@@ -321,7 +323,13 @@ const tests: Record<string, (copilot: FakeCopilot) => Promise<void>> = {
   },
 };
 
-const pullRequest = { title: 'Export orders', body: 'Adds a CSV export.', user: { login: 'octocat' }, head: { sha: 'abc123' } };
+const pullRequest = {
+  title: 'Export orders',
+  body: 'Adds a CSV export.',
+  user: { login: 'octocat' },
+  base: { ref: 'main' },
+  head: { sha: 'abc123' },
+};
 
 export async function run(): Promise<void> {
   const stopGitHub = await startGitHub();
@@ -331,7 +339,7 @@ export async function run(): Promise<void> {
   // VS Code would look at the repositories after every change. The tests say when it has to.
   await vscode.workspace.getConfiguration('git').update('autorefresh', false, vscode.ConfigurationTarget.Global);
 
-  const allTests = Object.entries({ ...tests, ...newPullRequestTests, ...docsTests });
+  const allTests = Object.entries({ ...tests, ...newPullRequestTests, ...docsTests, ...laterRoundsTests });
   const { WINDOW, WINDOWS } = process.env;
   let failures = 0;
   for (const [name, test] of allTests.filter((_, index) => index % Number(WINDOWS) === Number(WINDOW))) {
@@ -356,7 +364,7 @@ export async function run(): Promise<void> {
       [search('author')]: [200, { total_count: 0, items: [] }],
       '/repos/octo/shop': [200, shop],
       '/repos/rin/shop': [200, { ...shop, owner: { login: 'rin' }, parent: shop }],
-      '/api/graphql': [200, { data: { repository: { pullRequestTemplates: [] } } }],
+      '/api/graphql': activity(),
       '/repos/octo/shop/pulls?state=open&head=octo%3Aexport-orders': [200, []],
       '/repos/octo/shop/pulls?state=open&head=rin%3Aexport-orders': [200, []],
       '/repos/octo/shop/branches?per_page=100&page=1': [200, [{ name: 'export-orders' }, { name: 'main' }, { name: 'release' }]],
@@ -403,7 +411,7 @@ async function fails(message: string, url?: string): Promise<void> {
 }
 
 function postedReviews(): { event: string; comments: { body: string }[] }[] {
-  return gitHub.requests.filter(({ request }) => request.startsWith('POST ')).map(({ body }) => JSON.parse(body));
+  return gitHub.requests.filter(({ request }) => request.startsWith('POST /repos')).map(({ body }) => JSON.parse(body));
 }
 
 async function giveUp(milliseconds: number): Promise<never> {

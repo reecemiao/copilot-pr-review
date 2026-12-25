@@ -1,7 +1,24 @@
 // What the extension and the pages in its tabs tell each other. The pages run outside of VS Code's extension host, so
 // nothing in here may depend on that.
-import type { Finding } from './findings.ts';
+import type { DiffLine } from './diff.ts';
+import type { Finding, Verdict } from './findings.ts';
 import type { Decision } from './pullRequest.ts';
+
+/** A comment on GitHub. */
+export interface Comment {
+  author: string;
+  /** Whether it is by the person who looks at it here. */
+  isMine: boolean;
+  text: string;
+  url: string;
+}
+
+/** A comment that is still open, with the answers to it. */
+export interface OpenComment {
+  /** Missing for a comment on the whole pull request. */
+  place?: { path: string; line?: number; snippet: DiffLine[] };
+  talk: Comment[];
+}
 
 /** Everything that the review tab shows. */
 export interface Review {
@@ -12,10 +29,22 @@ export interface Review {
   author: string;
   /** Whether the person looks at their own pull request. GitHub then takes only comments. */
   isOwn: boolean;
+  /** Says which part of the changes this covers, if it isn't everything. */
+  scope: string;
+  /** Whether people have said something about the pull request before, so that this is only about what is new. */
+  hasHistory: boolean;
   /** What to know about how complete the findings are. */
   notes: string[];
   findings: Finding[];
+  /** The comments that are still open from before. */
+  earlier: EarlierComment[];
   summary: string;
+}
+
+export interface EarlierComment extends OpenComment {
+  /** Missing when Copilot said nothing about it. */
+  verdict?: Verdict;
+  canResolve: boolean;
 }
 
 /** What the person wants to post. */
@@ -26,18 +55,67 @@ export interface Choice {
   comments: { finding: number; body: string }[];
 }
 
-export type MessageFromReview = { type: 'openDiff'; finding: number } | { type: 'post'; choice: Choice };
+export type MessageFromReview =
+  | { type: 'openDiff'; finding: number }
+  | { type: 'post'; choice: Choice }
+  /** The comment is one of the earlier ones, by its position. */
+  | { type: 'resolve'; comment: number }
+  /** The person is about to approve, and should know what speaks against it. */
+  | { type: 'findProblems' }
+  | { type: 'merge' };
 
-export type MessageToReview = { type: 'posted'; url: string } | { type: 'notPosted'; reason: string };
+export type MessageToReview =
+  | { type: 'posted'; url: string }
+  | { type: 'notPosted'; reason: string }
+  | { type: 'resolved' | 'notResolved'; comment: number }
+  | { type: 'problems'; problems: string[] };
 
-/** A change that Copilot proposes for a page of the docs. */
-export interface DocsEdit {
+/** The comments that wait for an answer from the author of a pull request. */
+export interface OpenComments {
+  /** Such as octo/shop#7. */
+  name: string;
+  url: string;
+  title: string;
+  notes: string[];
+  comments: OpenComment[];
+}
+
+/** What Copilot drafts for one of them. */
+export interface Draft {
+  /** The changes that belong together, with the lines that they start at. There are none if the code can stay as it is. */
+  fix: (Edit & { line: number })[];
+  /** Whether there were more changes, which don't fit the code. */
+  isIncomplete: boolean;
+  /** Empty if only the author can answer. */
+  reply: string;
+}
+
+/** A change in a file. */
+export interface Edit {
   path: string;
-  /** Why the page needs it. */
-  reason: string;
-  /** The passage that changes, just as it is on the page. It is empty for a new page. */
+  /** The passage that changes, just as it is in the file. It is empty for a new file. */
   before: string;
   after: string;
+}
+
+export type MessageFromOpenComments =
+  | { type: 'draft' }
+  /** The comments are given by their positions, and the texts are as the person left them. */
+  | { type: 'send'; message: string; fixes: { comment: number; after: string[] }[]; replies: { comment: number; text: string }[] }
+  | { type: 'merge' };
+
+export type MessageToOpenComments =
+  | { type: 'drafted'; drafts: Draft[]; message: string; notes: string[] }
+  | { type: 'notDrafted' }
+  | { type: 'committed'; url: string; comments: number[] }
+  | { type: 'replied'; url: string; comment: number }
+  | { type: 'sent' }
+  | { type: 'notSent'; reason: string };
+
+/** A change that Copilot proposes for a page of the docs. */
+export interface DocsEdit extends Edit {
+  /** Why the page needs it. */
+  reason: string;
 }
 
 /** What Copilot thinks a pull request changes for the docs. */
