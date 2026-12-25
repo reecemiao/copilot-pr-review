@@ -20,6 +20,7 @@ import { pickCopy, type LocalCopy } from './git.ts';
 import { readPagesSite, readRepository, type PagesSite, type Repository } from './gitHub.ts';
 import { findCommit, listAllFiles, listDocs, readTexts, replaceFiles, type RemoteFile } from './gitHubFiles.ts';
 import type { DocsWebsite, MessageFromDocsWebsite, MessageToDocsWebsite, WebsitePlace } from './messages.ts';
+import { writeNews } from './news.ts';
 import { openPage } from './page.ts';
 import { signIn } from './signIn.ts';
 import { readSite } from './site.ts';
@@ -73,6 +74,10 @@ const body = `
         <button id="write" class="secondary">Let Copilot write the pages</button>
         <p class="hint">Drafts an overview, a setup guide and an architecture chart from the code. They become a pull request, together with the files for the website.</p>
       </div>
+      <div id="news">
+        <button id="write-news" class="secondary">Let Copilot write what’s new</button>
+        <p class="hint">Drafts the next section of a page with news, from the pull requests that were merged. It becomes a pull request, too.</p>
+      </div>
       <p id="result" role="status"></p>
     </aside>
 `;
@@ -109,6 +114,8 @@ function openTab(app: App, copy: LocalCopy, target: Repository, website: DocsWeb
         let result: string | undefined;
         if (message.type === 'writeFirstDocs') {
           await writeFirstDocs(app, true, copy);
+        } else if (message.type === 'writeNews') {
+          await writeNews(app, copy);
         } else if (message.type === 'addFiles') {
           result = await addFiles(app, copy, target);
         } else if (message.type === 'addToMenu') {

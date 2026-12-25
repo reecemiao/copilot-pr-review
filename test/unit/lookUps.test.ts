@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findText, offerLookUps, showPart, type Code } from '../../src/lookUps.ts';
+import { findText, offerChanges, offerLookUps, showPart, type Code } from '../../src/lookUps.ts';
 
 const code = (files: Record<string, string>): Code =>
   new Map(Object.entries(files).map(([path, text]) => [path, Buffer.from(text)]));
@@ -95,7 +95,7 @@ test('reads the code only once, and only when Copilot asks', async () => {
   const [findText, readFile] = lookUps.tools;
   assert.deepEqual([reads, lookUps.code.size], [0, 0]);
   const answers = await Promise.all([findText.run({ text: 'load' }), readFile.run({ file: 'a.ts', from: 1, to: 1 }), findText.run({})]);
-  assert.match(answers[0], /1>load\(\);\n\nLook up more, or write your whole answer now, in JSON Lines\.$/);
+  assert.match(answers[0], /1>load\(\);\n\nLook up more, or write your whole answer now, as described at the top\.$/);
   assert.match(answers[1], /^a\.ts has 1 lines\.\n1\|load\(\);\n\nLook up more/);
   assert.match(answers[2], /^Look for a name/);
   assert.deepEqual([reads, lookUps.code.size, lookUps.problem], [1, 1, '']);
@@ -118,4 +118,21 @@ test('goes on when the code can’t be read', async () => {
     assert.match(await tool.run({ text: 'load', file: 'a.ts' }), /^The code can't be read right now\./);
   }
   assert.deepEqual([reads, lookUps.problem], [1, 'Not today']);
+});
+
+test('shows the changes of a pull request', async () => {
+  const files = [
+    { filename: 'src/orders.ts', status: 'modified', sha: '1', patch: '@@ -1 +1 @@\n-a();\n+b();' },
+    { filename: 'logo.png', status: 'added', sha: '2' },
+    { filename: 'long.json', status: 'added', sha: '3', patch: 'x'.repeat(9_000) },
+  ];
+  const seen: string[] = [];
+  const read = async (number: number) => (number === 41 ? files : Promise.reject(new Error('Not Found')));
+  const [readChanges] = offerChanges(read, 300, what => seen.push(what));
+  const text = '## src/orders.ts (modified)\n@@ -1 +1 @@\n-a();\n+b();\n\n## logo.png (added)\n\n\nAlso changed, but too long to show: long.json';
+  assert.equal(await readChanges.run({ number: 41 }), `${text}\n\nLook up more, or write your whole answer now, as described at the top.`);
+  assert.equal(await readChanges.run({ number: 7 }), "The changes of #7 can't be read. Go by its title and description.");
+  await readChanges.run({ number: 41 });
+  assert.equal(await readChanges.run({ number: 41 }), 'There is no room left for this. Write your answer now.');
+  assert.deepEqual(seen, ['#41', '#7', '#41', '#41']);
 });

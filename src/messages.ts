@@ -189,6 +189,7 @@ export type WebsitePlace = 'folder' | 'branch';
 
 export type MessageFromDocsWebsite =
   | { type: 'writeFirstDocs' }
+  | { type: 'writeNews' }
   | { type: 'addFiles' }
   | { type: 'addToMenu' }
   | { type: 'publish'; pages: string[] };
@@ -197,19 +198,35 @@ export type MessageToDocsWebsite =
   | { type: 'done'; result: string; website: DocsWebsite }
   | { type: 'notDone'; reason: string };
 
-/** The first docs of a repository, the way Copilot wrote them. */
-export interface FirstDocs {
+/** A pull request that a page mentions by its number, such as #41. */
+export interface Source {
+  number: number;
+  title: string;
+  url: string;
+}
+
+/** Pages for the docs, the way Copilot wrote them. They can become a pull request. */
+export interface DocsDraft {
   repository: string;
+  heading: string;
+  /** Stands below the heading. */
+  subtitle: string;
   notes: string[];
+  /** What to know before reading them. */
+  intro: string;
   pages: { path: string; text: string }[];
-  /** The description of the pull request. */
+  /** The pull requests that the pages are about, if they are about any. */
+  sources: Source[];
+  /** What the person finds in the fields for the pull request. */
+  title: string;
   body: string;
-  /** Whether the files for a docs website should be part of it. It is missing when there is another website already. */
+  branch: string;
+  /** Whether the files for a docs website should be part of it. It is missing when that isn't the question. */
   hasWebsite?: boolean;
 }
 
 /** The pages are the picked ones, with the text as the person left it. */
-export interface MessageFromFirstDocs {
+export interface MessageFromDocsDraft {
   type: 'open';
   title: string;
   body: string;
@@ -218,7 +235,7 @@ export interface MessageFromFirstDocs {
   hasWebsite: boolean;
 }
 
-export type MessageToFirstDocs = { type: 'opened'; name: string; url: string } | { type: 'notOpened'; reason: string };
+export type MessageToDocsDraft = { type: 'opened'; name: string; url: string } | { type: 'notOpened'; reason: string };
 
 /** What a person prepares before a pull request is opened. */
 export interface NewPullRequest {

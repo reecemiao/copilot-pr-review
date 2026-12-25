@@ -3,6 +3,7 @@ import {
   find,
   get,
   getAll,
+  GitHubError,
   isSameRepository,
   query,
   readViewer,
@@ -42,6 +43,16 @@ export interface FoundPullRequest {
   draft?: boolean;
   /** Missing when the account has been deleted. */
   user: { login: string } | null;
+}
+
+/** A pull request that is part of its base branch now. */
+export interface MergedPullRequest {
+  number: number;
+  title: string;
+  body: string | null;
+  html_url: string;
+  labels: { name: string }[];
+  pull_request: { merged_at: string };
 }
 
 export type Decision = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
@@ -132,6 +143,67 @@ export async function findPullRequests(
   const { items, total_count } = (await response.json()) as { items: FoundPullRequest[]; total_count: number };
   // GitHub leaves out organizations with single sign-on that the sign-in isn't authorized for. Only this header says so.
   return { pullRequests: items, total: total_count, isIncomplete: response.headers.has('x-github-sso') };
+}
+
+/** Finds what was merged into a branch after a moment, and puts the oldest first. GitHub lists 1,000 at most. */
+export async function findMergedPullRequests(
+  { origin, owner, repo }: RepositoryLocation,
+  accessToken: string,
+  base: string,
+  since: string,
+  signal: AbortSignal,
+): Promise<{ merged: MergedPullRequest[]; total: number }> {
+  const read = async (page: number) => {
+    const query = new URLSearchParams({
+      q: `repo:${owner}/${repo} is:pr is:merged base:${base} merged:>${since}`,
+      per_page: '100',
+      page: `${page}`,
+    });
+    const url = `${apiUrl(origin)}/search/issues?${query}`;
+    return get<{ items: MergedPullRequest[]; total_count: number }>(url, accessToken, signal);
+  };
+  const first = await read(1);
+  const pages = Math.min(10, Math.ceil(first.total_count / 100));
+  const others = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => read(index + 2)));
+  const merged = [first, ...others].flatMap(({ items }) => items);
+  merged.sort((a, b) => a.pull_request.merged_at.localeCompare(b.pull_request.merged_at));
+  return { merged, total: first.total_count };
+}
+
+/** Finds the last release, and when it went a way of its own. What was merged after that is in no release yet. */
+export async function findLastRelease(
+  location: RepositoryLocation,
+  accessToken: string,
+  signal: AbortSignal,
+): Promise<{ name: string; date: string } | undefined> {
+  const { origin, owner, repo } = location;
+  const text = `query ($owner: String!, $repo: String!) {
+    repository(owner: $owner, name: $repo) {
+      latestRelease { tagName }
+      refs(refPrefix: "refs/tags/", first: 1, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { nodes { name } }
+    }
+  }`;
+  const { repository } = await query<{
+    repository: { latestRelease: { tagName: string } | null; refs: { nodes: { name: string }[] } };
+  }>(origin, accessToken, text, { owner, repo }, signal);
+  const name = repository.latestRelease?.tagName ?? repository.refs.nodes[0]?.name;
+  if (!name) {
+    return undefined;
+  }
+  // The first page would have all changed files, and nobody needs them here.
+  const url = `${repositoryUrl(location)}/compare/${encodeURIComponent(name)}...HEAD?per_page=1&page=2`;
+  try {
+    const { merge_base_commit } = await get<{ merge_base_commit: { commit: { committer: { date: string } } } }>(url, accessToken, signal);
+    // GitHub notes a merge up to two seconds after its commit.
+    const date = new Date(Date.parse(merge_base_commit.commit.committer.date) + 10_000).toISOString();
+    return { name, date };
+  } catch (error) {
+    // A tag doesn't have to have anything in common with the default branch.
+    if (error instanceof GitHubError && error.status === 404) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /** Reads the templates for descriptions. They can come from the repository, or from its organization. */

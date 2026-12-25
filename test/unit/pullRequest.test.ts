@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { apiUrl, GitHubError, isSameRepository, parseRemoteUrl, readFile, readRepository } from '../../src/gitHub.ts';
 import {
+  findLastRelease,
+  findMergedPullRequests,
   findPullRequests,
   listBranches,
   listReviewers,
@@ -251,4 +253,41 @@ test('says why GitHub turned a request down', async () => {
   await assert.rejects(readPullRequest(location, 'secret', never), {
     message: 'Can’t reach api.github.com: self-signed certificate in certificate chain',
   });
+});
+
+test('finds everything that was merged since a moment', async () => {
+  const merged = (number: number) => ({ number, pull_request: { merged_at: new Date(Date.UTC(2026, 11, 1, 0, number)).toISOString() } });
+  // GitHub puts them in any order, and gives no more than ten pages.
+  const all = Array.from({ length: 1_250 }, (_, index) => merged((index * 7) % 1_250));
+  const answers = Array.from({ length: 10 }, (_, page) => {
+    const query = new URLSearchParams({ q: 'repo:octo/shop is:pr is:merged base:release/2 merged:>2026-12-01T00:00:00Z', per_page: '100', page: `${page + 1}` });
+    return [`/search/issues?${query}`, () => Response.json({ total_count: 1_250, items: all.slice(page * 100, (page + 1) * 100) })] as const;
+  });
+  const requests = fakeGitHub(Object.fromEntries(answers));
+  const found = await findMergedPullRequests(location, 'secret', 'release/2', '2026-12-01T00:00:00Z', never);
+  assert.deepEqual([found.merged.length, found.total, requests.length], [1_000, 1_250, 10]);
+  const moments = found.merged.map(({ pull_request }) => pull_request.merged_at);
+  assert.deepEqual(moments, moments.toSorted());
+
+  fakeGitHub({ [answers[0][0]]: () => Response.json({ total_count: 0, items: [] }) });
+  assert.deepEqual(await findMergedPullRequests(location, 'secret', 'release/2', '2026-12-01T00:00:00Z', never), { merged: [], total: 0 });
+});
+
+test('finds the last release, and when it left the default branch', async () => {
+  const names = (latest: string | null, tags: string[]) => () =>
+    Response.json({ data: { repository: { latestRelease: latest && { tagName: latest }, refs: { nodes: tags.map(name => ({ name })) } } } });
+  const left = () => Response.json({ merge_base_commit: { commit: { committer: { date: '2026-12-09T10:00:00Z' } } } });
+  const path = (tag: string) => `/repos/octo/shop/compare/${tag}...HEAD?per_page=1&page=2`;
+  // GitHub notes the merge of that commit a moment later, and it is a part of the release.
+  const date = '2026-12-09T10:00:10.000Z';
+  fakeGitHub({ '/graphql': names('v2.4.0', ['nightly']), [path('v2.4.0')]: left });
+  assert.deepEqual(await findLastRelease(location, 'secret', never), { name: 'v2.4.0', date });
+  fakeGitHub({ '/graphql': names(null, ['shop@2.4.0']), [path('shop%402.4.0')]: left });
+  assert.deepEqual(await findLastRelease(location, 'secret', never), { name: 'shop@2.4.0', date });
+  fakeGitHub({ '/graphql': names(null, []) });
+  assert.equal(await findLastRelease(location, 'secret', never), undefined);
+  fakeGitHub({ '/graphql': names('website', []), [path('website')]: () => Response.json({ message: 'No common ancestor' }, { status: 404 }) });
+  assert.equal(await findLastRelease(location, 'secret', never), undefined);
+  fakeGitHub({ '/graphql': names('v2.4.0', []), [path('v2.4.0')]: () => Response.json({ message: 'Later' }, { status: 500 }) });
+  await assert.rejects(findLastRelease(location, 'secret', never), { message: 'GitHub answered 500: Later' });
 });

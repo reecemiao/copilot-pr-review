@@ -1,15 +1,16 @@
-import { messageOf, withProgress, type App } from './app.ts';
+import { withProgress, type App } from './app.ts';
 import { cutMark, pickFiles } from './codeDigest.ts';
 import { askCopilot, pickModel, roomIn } from './copilot.ts';
+import { openDocsDraft } from './docsDraft.ts';
 import { isDocsPage } from './docsEdits.ts';
 import { addToMenu, findMissing, inspectDocs, makeMenu, titleOf } from './docsFolder.ts';
 import { pickCopy, type LocalCopy } from './git.ts';
 import { readRepository, type Repository } from './gitHub.ts';
-import { commitFiles, createBranch, deleteBranch, findCommit, listAllFiles, readTexts, type NewFile } from './gitHubFiles.ts';
-import type { FirstDocs, MessageFromFirstDocs, MessageToFirstDocs } from './messages.ts';
-import { openPage } from './page.ts';
+import { findCommit, listAllFiles, readTexts, type NewFile } from './gitHubFiles.ts';
+import type { MessageFromDocsDraft } from './messages.ts';
+import { findNewsPage } from './newsPage.ts';
 import { buildFirstDocsPrompt, fitPrompt, readFirstDocs } from './prompt.ts';
-import { describeHead, openPullRequest } from './pullRequest.ts';
+import { propose } from './proposal.ts';
 import { signIn } from './signIn.ts';
 import { readSite } from './site.ts';
 
@@ -17,30 +18,6 @@ import { readSite } from './site.ts';
 const maxPromptTokens = 100_000;
 /** With more files than this, there would be too little room for each of them. */
 const maxFiles = 250;
-
-const body = `
-    <main></main>
-    <aside>
-      <h2>Your pull request</h2>
-      <h3 id="count"></h3>
-      <label for="title">Title</label>
-      <input type="text" id="title" value="Add the first docs">
-      <label for="description">Description</label>
-      <textarea id="description"></textarea>
-      <label for="branch">New branch</label>
-      <input type="text" id="branch" value="first-docs">
-      <label id="website">
-        <input type="checkbox" id="has-website">
-        Add the files for a docs website
-        <span class="hint">With them, GitHub Pages can publish the docs folder</span>
-      </label>
-      <div id="action">
-        <button id="open">Open pull request</button>
-        <p class="hint">Commits the pages to the new branch on GitHub, and opens the pull request under your name.</p>
-      </div>
-      <p id="result" role="status"></p>
-    </aside>
-`;
 
 /** Where the first docs go. */
 interface Place {
@@ -68,7 +45,7 @@ export async function writeFirstDocs(app: App, wantsWebsite: boolean, chosen?: L
     const commit = await findCommit(target, accessToken, target.defaultBranch);
     const files = commit ? await listAllFiles(target, accessToken, commit) : [];
     const paths = files.map(({ path }) => path);
-    if (paths.some(path => path.startsWith('docs/') && isDocsPage(path))) {
+    if (paths.some(path => path.startsWith('docs/') && isDocsPage(path) && path !== findNewsPage(paths))) {
       throw new Error(`${name} has docs already. To find out what is missing there, check the docs of a pull request.`);
     }
     const all = pickFiles(files, Infinity);
@@ -108,45 +85,33 @@ export async function writeFirstDocs(app: App, wantsWebsite: boolean, chosen?: L
     } else if (prompt.includes(cutMark)) {
       notes.push('Of long files, Copilot saw only the start.');
     }
-    openTab(app, { target, home, paths }, {
+    const gaps = pages.map(({ text }) => text.match(/^.*\bTODO:/gm)?.length ?? 0).reduce((sum, count) => sum + count, 0);
+    const draft = {
       repository: name,
+      heading: 'The first docs',
+      subtitle: name,
       notes,
+      intro: `Copilot wrote these pages from the code, and it can be wrong. Read them before you open the pull request.${gaps ? ` It marked ${gaps === 1 ? 'one gap' : `${gaps} gaps`} with TODO.` : ''}`,
       pages,
+      sources: [],
+      title: 'Add the first docs',
       body: `This adds the first docs. Copilot wrote them from the code at ${commit!.slice(0, 7)}, so please check whether they are right.`,
+      branch: 'first-docs',
       ...(canHaveWebsite && { hasWebsite: wantsWebsite }),
-    });
+    };
+    openDocsDraft(app, `First docs for ${name}`, draft, openIn(app, { target, home, paths }));
   });
 }
 
-function openTab(app: App, place: Place, docs: FirstDocs): void {
-  openPage<MessageFromFirstDocs, MessageToFirstDocs>(app.extensionUri, {
-    title: `First docs for ${docs.repository}`,
-    script: 'firstDocs',
-    data: docs,
-    body,
-    showsMarkdown: true,
-    onMessage: async (message, tellPage) => {
-      if (message.type !== 'open') {
-        return;
-      }
-      try {
-        const { number, html_url } = await open(app, place, message);
-        app.log.info(`Opened ${html_url}`);
-        app.refreshList();
-        tellPage({ type: 'opened', name: `${docs.repository}#${number}`, url: html_url });
-      } catch (error) {
-        tellPage({ type: 'notOpened', reason: messageOf(error) });
-        app.showError(error);
-      }
-    },
-  });
+function openIn(app: App, place: Place) {
+  return (message: MessageFromDocsDraft) => open(app, place, message);
 }
 
 /** Commits the pages to a new branch, and opens a pull request for it. */
 async function open(
   app: App,
   { target, home, paths }: Place,
-  { title, body, branch, pages, hasWebsite }: MessageFromFirstDocs,
+  { title, body, branch, pages, hasWebsite }: MessageFromDocsDraft,
 ): Promise<{ number: number; html_url: string }> {
   const accessToken = await signIn(home.origin);
   const files: NewFile[] = pages.map(({ path, text }) => ({ path, content: text }));
@@ -163,15 +128,7 @@ async function open(
     const read = async (path: string) => files.find(file => file.path === path)!.content;
     files.push(...(await findMissing([...paths, ...files.map(({ path }) => path)], read, site, target.repo)));
   }
-  const parent = await findCommit(target, accessToken, target.defaultBranch);
-  await createBranch(home, accessToken, branch, parent!);
-  try {
-    await commitFiles(home, accessToken, { branch, parent: parent!, message: title, files });
-    const head = describeHead(home, target, branch);
-    return await openPullRequest(target, accessToken, { title, body, ...head, base: target.defaultBranch, draft: false });
-  } catch (error) {
-    // Otherwise the branch would be in the way when the person tries again.
-    await deleteBranch(home, accessToken, branch).catch(() => {});
-    throw error;
-  }
+  const base = target.defaultBranch;
+  const parent = await findCommit(target, accessToken, base);
+  return propose(home, target, accessToken, { branch, parent: parent!, base, title, body, message: title, files });
 }

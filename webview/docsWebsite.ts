@@ -17,6 +17,7 @@ for (const choice of places) {
   };
 }
 byId('write').onclick = () => tellExtension<MessageFromDocsWebsite>({ type: 'writeFirstDocs' });
+byId('write-news').onclick = () => tellExtension<MessageFromDocsWebsite>({ type: 'writeNews' });
 byId('add').onclick = () => start({ type: 'addFiles' }, 'Adding…');
 byId('add-to-menu').onclick = () => start({ type: 'addToMenu' }, 'Adding…');
 byId('publish').onclick = () => {
@@ -68,6 +69,9 @@ function show(): void {
     }),
     ...(pages.length ? [] : [element('p', {}, 'There are no pages in the docs folder on GitHub yet.')]),
   );
+
+  // News need a website that is there already, or at least some pages for one.
+  byId('news').hidden = pages.length === 0;
 
   byId('settings').replaceChildren(...(place ? showLinks(settings[place]) : ['Answer the question first.']));
   byId<HTMLAnchorElement>('settings-url').href = settingsUrl;
