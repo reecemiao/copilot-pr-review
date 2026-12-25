@@ -46,7 +46,7 @@ export function readAnswer(answer: string, files: ChangedFile[]): Answer {
 }
 
 /** Finds the JSON objects in a text, also when a model spreads them over several lines. A broken one is undefined. */
-function* readObjects(text: string): Generator<Record<string, unknown> | undefined> {
+export function* readObjects(text: string): Generator<Record<string, unknown> | undefined> {
   let start = text.indexOf('{');
   while (start !== -1) {
     const end = findEnd(text, start);
@@ -99,12 +99,16 @@ function readFinding(object: Record<string, unknown>, files: ChangedFile[]): Fin
   };
 }
 
+/** Returns the line that starts and ends a code block. It has to be longer than any such line in the code itself. */
+export function fenceFor(code: string): string {
+  return '`'.repeat(Math.max(2, ...Array.from(code.matchAll(/`+/g), ([ticks]) => ticks.length)) + 1);
+}
+
 function showSuggestion(suggestion: string, place: Place | undefined): string {
   if (!suggestion.trim()) {
     return '';
   }
-  // The fence has to be longer than any in the code itself.
-  const fence = '`'.repeat(Math.max(2, ...Array.from(suggestion.matchAll(/`+/g), ([ticks]) => ticks.length)) + 1);
+  const fence = fenceFor(suggestion);
   // With this word, GitHub offers to apply the change. It can't do that for lines that are gone.
   const language = place?.side === 'RIGHT' ? 'suggestion' : '';
   return `\n\n${fence}${language}\n${suggestion.replace(/\n$/, '')}\n${fence}`;

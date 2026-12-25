@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildDraftPrompt, buildReviewPrompt, fitPrompt, readDraft, shorten } from '../../src/prompt.ts';
-import type { ChangedFile } from '../../src/pullRequest.ts';
+import { buildDocsPrompt, buildDraftPrompt, buildReviewPrompt, fitPrompt, readDraft, shorten } from '../../src/prompt.ts';
+import type { ChangedFile, PullRequest } from '../../src/pullRequest.ts';
 
-const pullRequest = {
+const pullRequest: PullRequest = {
   title: 'Export orders',
   body: 'Adds a CSV export.',
+  state: 'open',
   user: { login: 'octocat' },
-  head: { sha: 'abc123' },
+  head: { sha: 'abc123', ref: 'export-orders', repo: null },
 };
 const file = (filename: string, lines: number): ChangedFile => ({
   filename,
@@ -125,4 +126,42 @@ test('takes a draft apart', () => {
   assert.deepEqual(readDraft('Only a title'), { title: 'Only a title', body: '' });
   // Code at the end of a description isn't a frame around the whole answer.
   assert.equal(readDraft('Title\n\nText\n```js\na();\n```').body, 'Text\n```js\na();\n```');
+});
+
+test('gives Copilot a change and the docs', () => {
+  const files = [
+    { filename: 'src/export.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a();\n+b();' },
+    { filename: 'logo.png', status: 'added' },
+  ];
+  const pages = new Map([['README.md', '# Shop'], ['docs/exports.md', '# Exports\n\nOne file.']]);
+  const { prompt, unseen } = buildDocsPrompt(pullRequest, files, pages, 100_000);
+  assert.match(prompt, /# Title of the pull request\nExport orders\n\n# Its description\nAdds a CSV export\./);
+  assert.ok(prompt.includes('## src/export.ts (modified)\n@@ -1 +1 @@\n-a();\n+b();'));
+  assert.ok(prompt.includes('<page file="docs/exports.md">\n# Exports\n\nOne file.\n</page>'));
+  assert.ok(prompt.includes('<page file="README.md">\n# Shop\n</page>'));
+  assert.deepEqual(unseen, ['logo.png']);
+});
+
+test('keeps the pages that have the most to do with a change', async () => {
+  const change = { filename: 'src/order-export.ts', status: 'modified', patch: '@@ -1 +1 @@\n-const maxRows = 10;\n+const maxRows = 20;' };
+  const filler = 'The shop has many pages, and const is a word on all of them. ';
+  const pages = new Map(Array.from({ length: 200 }, (_, index) => [`docs/page-${index}.md`, filler.repeat(20)]));
+  pages.set('docs/limits.md', `${filler.repeat(20)}An export stops after maxRows rows.`);
+  pages.set('docs/everything.md', `${filler.repeat(1_500)} export`);
+  const { prompt, unseen, tokens } = await fitPrompt(
+    maxCharacters => buildDocsPrompt(pullRequest, [change], pages, maxCharacters),
+    20_000,
+    fourCharactersPerToken,
+  );
+  assert.ok(tokens <= 20_000, `${tokens} tokens`);
+  assert.ok(prompt.includes('<page file="docs/limits.md">'));
+  assert.ok(prompt.indexOf('docs/limits.md') < prompt.indexOf('docs/page-'), 'the most important page comes first');
+  assert.ok(unseen.includes('docs/everything.md'), 'a long page has some of the words by chance');
+  assert.match(prompt, /# Other pages, which are not shown\n/);
+});
+
+test('says so when there is nothing to compare', () => {
+  const pages = new Map([['README.md', '# Shop']]);
+  assert.throws(() => buildDocsPrompt(pullRequest, [{ filename: 'logo.png', status: 'added' }], pages, 100_000), /can’t compare/);
+  assert.throws(() => buildDocsPrompt(pullRequest, [file('a.ts', 1)], new Map([['README.md', 'x'.repeat(9_000)]]), 5_000), /can’t compare/);
 });

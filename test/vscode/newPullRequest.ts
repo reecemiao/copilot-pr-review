@@ -1,19 +1,12 @@
-// The tests for opening a pull request. Git is real here: "GitHub" is a folder with bare repositories, and Git goes
-// there whenever somebody uses the address of the fake GitHub.
+// The tests for opening a pull request.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { gitHub, hasTab, page, person, until, type FakeCopilot } from './fakes.ts';
+import { branch, commit, folder, git, openGit, posts, refreshGit, resetRepositories, start } from './repositories.ts';
 
-const branch = 'export-orders';
 const draft = 'Export orders as CSV\n\nSupport asked for this.';
-let folder = '';
-/** The commits that the main branch and the new one start with. */
-const start = { main: '', branch: '' };
 
 export const newPullRequestTests: Record<string, (copilot: FakeCopilot) => Promise<void>> = {
   'opens a pull request with Copilot’s draft': async copilot => {
@@ -136,7 +129,7 @@ export const newPullRequestTests: Record<string, (copilot: FakeCopilot) => Promi
       await git('shop', 'push', '-q', 'origin', `${merged}:refs/heads/main`);
       await git('shop', 'update-ref', 'refs/remotes/origin/main', start.main);
       await git('shop', 'reset', '-q', '--hard', merged);
-      await commit('My own work', 'own();\n');
+      await commit('My own work', { 'export.ts': 'own();\n' });
     });
     assert.deepEqual(await page('#commits li'), ['My own work']);
   },
@@ -176,9 +169,8 @@ export const newPullRequestTests: Record<string, (copilot: FakeCopilot) => Promi
 
   'notices commits that are made while the tab is open': async () => {
     await prepare();
-    await commit('Name the columns', 'columns();\n');
-    // VS Code notices by itself what Git does, but only after a while.
-    await (await openGit()).repositories[0].status();
+    await commit('Name the columns', { 'export.ts': 'columns();\n' });
+    await refreshGit();
     await until(async () => (await page('#commits li')).at(-1) === 'Name the columns');
   },
 
@@ -252,7 +244,7 @@ export const newPullRequestTests: Record<string, (copilot: FakeCopilot) => Promi
   },
 
   'stops on the default branch': async () => {
-    await createBranch();
+    await resetRepositories();
     await git('shop', 'switch', '-q', 'main');
     await openPullRequest();
     assert.deepEqual(person.errors, ['You are on main. Create a branch for your changes first.']);
@@ -260,7 +252,7 @@ export const newPullRequestTests: Record<string, (copilot: FakeCopilot) => Promi
   },
 
   'stops without a branch': async () => {
-    await createBranch();
+    await resetRepositories();
     await git('shop', 'switch', '-q', '--detach');
     await openPullRequest();
     assert.deepEqual(person.errors, ['Check out the branch that you want to open a pull request for.']);
@@ -268,7 +260,7 @@ export const newPullRequestTests: Record<string, (copilot: FakeCopilot) => Promi
   },
 
   'stops without a remote on GitHub': async () => {
-    await createBranch();
+    await resetRepositories();
     await git('shop', 'remote', 'set-url', 'origin', join(folder, 'octo', 'shop.git'));
     await openPullRequest();
     assert.deepEqual(person.errors, ['This repository has no remote on GitHub yet.']);
@@ -282,90 +274,13 @@ function templates(...pullRequestTemplates: { filename: string; body: string }[]
 
 /** Makes a branch with two commits, changes it further if a test needs that, and opens the tab for it. */
 async function prepare(change?: () => Promise<void>): Promise<void> {
-  await createBranch();
+  await resetRepositories();
   await change?.();
   await openPullRequest();
   await page('main');
 }
 
 async function openPullRequest(): Promise<void> {
-  // VS Code notices by itself what Git does, but only after a while.
-  const [repository] = (await openGit()).repositories;
-  await repository.status();
+  await refreshGit();
   await vscode.commands.executeCommand('copilotPrReview.openPullRequest');
-}
-
-async function createBranch(): Promise<void> {
-  if (!folder) {
-    await createRepositories();
-  }
-  // Everything goes back to the start, whatever the test before did.
-  await git('octo/shop.git', 'update-ref', 'refs/heads/main', start.main);
-  await Promise.all([
-    git('octo/shop.git', 'for-each-ref', '--format=%(refname)', 'refs/heads').then(async refs => {
-      const others = refs.split('\n').filter(ref => ref !== 'refs/heads/main');
-      await Promise.all(others.map(ref => git('octo/shop.git', 'update-ref', '-d', ref)));
-    }),
-    rm(join(folder, 'rin'), { recursive: true, force: true }),
-  ]);
-  await git('shop', 'remote', 'set-url', 'origin', `${gitHub.address}/octo/shop.git`);
-  await git('shop', 'update-ref', 'refs/remotes/origin/main', start.main);
-  await git('shop', 'update-ref', '-d', `refs/remotes/origin/${branch}`);
-  await git('shop', 'switch', '-q', '--discard-changes', '-C', branch, start.branch);
-  await git('shop', 'branch', '-q', '--set-upstream-to', 'origin/main');
-}
-
-async function commit(subject: string, content: string, body = ''): Promise<void> {
-  await writeFile(join(folder, 'shop', 'export.ts'), content);
-  await git('shop', 'add', '.');
-  await git('shop', 'commit', '-q', '-m', subject, ...(body ? ['-m', body] : []));
-}
-
-async function createRepositories(): Promise<void> {
-  folder = await mkdtemp(join(tmpdir(), 'copilot-pr-review-'));
-  await git('.', 'init', '-q', '--bare', '-b', 'main', 'octo/shop.git');
-  await git('.', 'init', '-q', '-b', 'main', 'shop');
-  const settings = {
-    'user.name': 'Test',
-    'user.email': 'test@example.com',
-    'commit.gpgSign': 'false',
-    'core.autocrlf': 'false',
-    [`url.${folder.replaceAll('\\', '/')}/.insteadOf`]: `${gitHub.address}/`,
-  };
-  for (const [name, value] of Object.entries(settings)) {
-    await git('shop', 'config', name, value);
-  }
-  await git('shop', 'remote', 'add', 'origin', `${gitHub.address}/octo/shop.git`);
-  await commit('Start', 'start();\n');
-  await git('shop', 'push', '-q', 'origin', 'main');
-  start.main = await git('shop', 'rev-parse', 'main');
-  await git('shop', 'switch', '-q', '-c', branch);
-  await commit('Export orders', 'toCsv();\n', 'Support asked for this.');
-  await commit('Test the export', 'toCsv();\ntest();\n');
-  start.branch = await git('shop', 'rev-parse', branch);
-  await (await openGit()).openRepository(vscode.Uri.file(join(folder, 'shop')));
-}
-
-export async function removeRepositories(): Promise<void> {
-  // VS Code may still be looking at the files.
-  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-}
-
-interface Git {
-  git: { path: string };
-  repositories: { status: () => Promise<void> }[];
-  openRepository: (root: vscode.Uri) => Promise<unknown>;
-}
-
-async function openGit(): Promise<Git> {
-  return (await vscode.extensions.getExtension('vscode.git')!.activate()).getAPI(1);
-}
-
-async function git(place: string, ...args: string[]): Promise<string> {
-  const { path } = (await openGit()).git;
-  return (await promisify(execFile)(path, args, { cwd: join(folder, place) })).stdout.trim();
-}
-
-function posts(path: string): Record<string, unknown>[] {
-  return gitHub.requests.filter(({ request }) => request === `POST ${path}`).map(({ body }) => JSON.parse(body));
 }

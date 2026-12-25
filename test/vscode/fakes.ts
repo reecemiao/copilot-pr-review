@@ -1,8 +1,10 @@
 // Takes the place of what the tests can't or mustn't use: the person in front of VS Code, their sign-in, and GitHub.
-import { createServer, type IncomingMessage } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import * as vscode from 'vscode';
+import { answerFromGit } from './gitApi.ts';
 
 export interface FakeCopilot {
   models: unknown[];
@@ -17,10 +19,13 @@ export const person = {
   picks: [] as (string | string[] | null)[],
   hasSignedIn: true,
   refusesToSignIn: false,
+  /** Whether they confirm when VS Code asks once more. */
+  confirms: true,
   cancel: new vscode.CancellationTokenSource(),
   signIns: [] as string[],
   choices: [] as string[],
   errors: [] as string[],
+  questions: [] as string[],
 };
 
 /** Status, content and headers of an answer. Text is sent as it is, and everything else as JSON. */
@@ -29,6 +34,10 @@ type Answer = [status: number, content: unknown, headers?: Record<string, string
 export const gitHub = {
   address: '',
   answers: {} as Record<string, Answer>,
+  /** Where its repositories are, if a test needs some. */
+  folder: '',
+  /** The files of a docs website, which it shows at /website/. */
+  website: async (_path: string): Promise<string | undefined> => undefined,
   requests: [] as { request: string; token: string | undefined; body: string }[],
 };
 
@@ -53,6 +62,10 @@ Object.assign(vscode.window, {
   },
   showErrorMessage: async (message: string, ...buttons: string[]) => {
     person.errors.push([message, ...buttons].join(' | '));
+  },
+  showWarningMessage: async (message: string, _options: vscode.MessageOptions, button: string) => {
+    person.questions.push(message);
+    return person.confirms ? button : undefined;
   },
   withProgress: (_options: unknown, task: (progress: object, token: vscode.CancellationToken) => Promise<void>) =>
     task({ report: () => {} }, person.cancel.token),
@@ -89,15 +102,33 @@ Object.assign(vscode.authentication, {
   },
 });
 
-/** Finds elements in the review tab, does something with the first one, and returns the texts that are visible then. */
+/** Finds elements in the open tab, does something with the first one, and returns the texts that are visible then. */
 export async function page(selector: string, action?: 'click' | 'type', text?: string): Promise<string[]> {
   if (!panel) {
-    throw new Error(`No review tab is open. The person saw: ${person.errors}`);
+    throw new Error(`No tab is open. The person saw: ${person.errors}`);
   }
+  const { webview } = panel;
   const test = pageAnswers.size + 1;
   const answer = new Promise<string[]>(resolve => pageAnswers.set(test, resolve));
-  await panel.webview.postMessage({ test, selector, action, text });
-  return answer;
+  const ask = () => webview.postMessage({ test, selector, action, text });
+  await ask();
+  // On a website, the question gets lost while the next page is loading.
+  const again = setInterval(() => (action ? undefined : ask()), 300);
+  return answer.finally(() => clearInterval(again));
+}
+
+/** Opens the docs website in a tab, the way a reader sees it in a browser. Then "page" looks at that website. */
+export async function openWebsite(address: string): Promise<void> {
+  panel = createWebviewPanel('website', 'Website', vscode.ViewColumn.Active, { enableScripts: true });
+  panel.webview.onDidReceiveMessage(({ test, texts }) => pageAnswers.get(test)?.(texts));
+  panel.onDidDispose(() => (panel = undefined));
+  panel.webview.html = `<!DOCTYPE html>
+    <iframe src="${gitHub.address}/website/${address}" style="width: 1000px; height: 800px"></iframe>
+    <script>
+      const api = acquireVsCodeApi();
+      const website = document.querySelector('iframe').contentWindow;
+      addEventListener('message', ({ source, data }) => (source === website ? api.postMessage(data) : website.postMessage(data, '*')));
+    </script>`;
 }
 
 export function hasTab(): boolean {
@@ -107,17 +138,34 @@ export function hasTab(): boolean {
 export async function startGitHub(): Promise<() => void> {
   const server = createServer(async (request, response) => {
     const path = request.url!.replace('/api/v3', '');
-    gitHub.requests.push({
-      request: `${request.method} ${path}`,
-      token: request.headers.authorization,
-      body: await read(request),
-    });
-    const [status, content, headers] = gitHub.answers[path] ?? [404, { message: 'Not Found' }];
+    if (path.startsWith('/website/')) {
+      await showWebsite(path.slice('/website/'.length), response);
+      return;
+    }
+    const body = await read(request);
+    gitHub.requests.push({ request: `${request.method} ${path}`, token: request.headers.authorization, body });
+    const isQuery = path === '/api/graphql';
+    const byHand = gitHub.answers[path] as Answer | undefined;
+    const byGit = isQuery || !byHand ? await answerFromGit(gitHub.folder, request.method!, path, body) : undefined;
+    const [status, content, headers] = byGit ?? byHand ?? [404, { message: 'Not Found' }];
     response.writeHead(status, headers).end(typeof content === 'string' ? content : JSON.stringify(content));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   gitHub.address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return () => server.close();
+}
+
+/** Serves a docs website like GitHub Pages. Its page gets one more script, which the tests use it with. */
+async function showWebsite(address: string, response: ServerResponse): Promise<void> {
+  const path = decodeURIComponent(address.replace(/\?.*/, '')) || 'index.html';
+  const content =
+    path === 'page-driver.js'
+      ? await readFile(join(testFolder.fsPath, path), 'utf8')
+      : (await gitHub.website(path))?.replace(/(?<=<title>[^]*)<script/, '<script src="page-driver.js"></script>$&');
+  const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.md': 'text/markdown', '.svg': 'image/svg+xml' };
+  response
+    .writeHead(content === undefined ? 404 : 200, { 'content-type': `${types[extname(path)] ?? 'text/plain'}; charset=utf-8` })
+    .end(content ?? 'Not found');
 }
 
 export async function until(condition: () => Promise<boolean>): Promise<void> {

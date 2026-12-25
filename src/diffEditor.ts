@@ -1,7 +1,8 @@
 import { basename } from 'node:path/posix';
 import * as vscode from 'vscode';
 import { parsePatch, undoPatch, type Place } from './diff.ts';
-import { readFile, type ChangedFile, type PullRequestLocation } from './pullRequest.ts';
+import { readFile } from './gitHub.ts';
+import type { ChangedFile, PullRequestLocation } from './pullRequest.ts';
 import { signIn } from './signIn.ts';
 
 const scheme = 'copilot-pr-review';

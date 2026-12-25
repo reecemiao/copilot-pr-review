@@ -1,8 +1,8 @@
 {
   "name": "copilot-pr-review",
   "displayName": "Copilot PR Review",
-  "description": "Pull requests with GitHub Copilot: it drafts the text of new ones and finds problems in others. You edit, pick and post.",
-  "version": "0.3.0",
+  "description": "Pull requests and docs with GitHub Copilot: it drafts texts, finds problems and proposes edits for the docs. You pick, edit and post.",
+  "version": "0.4.0",
   "publisher": "reecemiao",
   "private": true,
   "repository": {
@@ -18,6 +18,7 @@
   "type": "module",
   "main": "./dist/src/extension.js",
   "files": [
+    "dist/site/*",
     "dist/src/**/*.js",
     "dist/webview/**/*.js",
     "webview/*.css"
@@ -35,6 +36,18 @@
         "title": "Open a Pull Request",
         "category": "Copilot PR Review",
         "icon": "$(git-pull-request-create)"
+      },
+      {
+        "command": "copilotPrReview.checkDocs",
+        "title": "Check the Docs of a Pull Request",
+        "category": "Copilot PR Review",
+        "icon": "$(book)"
+      },
+      {
+        "command": "copilotPrReview.openDocsWebsite",
+        "title": "Set Up or Publish the Docs Website",
+        "category": "Copilot PR Review",
+        "icon": "$(globe)"
       },
       {
         "command": "copilotPrReview.refresh",
@@ -84,15 +97,27 @@
           "group": "navigation@2"
         },
         {
-          "command": "copilotPrReview.refresh",
+          "command": "copilotPrReview.openDocsWebsite",
           "when": "view == copilotPrReview.pullRequests",
           "group": "navigation@3"
+        },
+        {
+          "command": "copilotPrReview.refresh",
+          "when": "view == copilotPrReview.pullRequests",
+          "group": "navigation@4"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "copilotPrReview.checkDocs",
+          "when": "view == copilotPrReview.pullRequests && viewItem == pullRequest",
+          "group": "inline"
         }
       ]
     }
   },
   "scripts": {
-    "compile": "tsc && tsc -p webview",
+    "compile": "tsc && tsc -p webview && tsc -p site && node site/build.ts",
     "test": "npm run test:unit && npm run test:vscode",
     "test:unit": "node --test \"test/unit/*.test.ts\"",
     "test:vscode": "npm run compile && node test/vscode/run.ts",
@@ -104,6 +129,8 @@
     "@types/vscode": "~1.104.0",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
+    "marked": "^18.4.2",
+    "mermaid": "^13.0.0",
     "typescript": "^7.1.2"
   }
 }

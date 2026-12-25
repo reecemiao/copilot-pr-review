@@ -1,5 +1,6 @@
-// The tests add this to the pages in the extension's tabs. It uses a page the way a person does, when fakes.ts asks for it.
-const api = acquireVsCodeApi();
+// The tests add this to the pages in the extension's tabs, and to the docs website. It uses a page the way a person does,
+// when fakes.ts asks for it.
+const api = globalThis.acquireVsCodeApi?.() ?? { postMessage: message => parent.postMessage(message, '*') };
 globalThis.acquireVsCodeApi = () => api;
 const loaded = new Promise(resolve => addEventListener('load', resolve));
 

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { basename } from 'node:path/posix';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
-import { isSameRepository, parseRemoteUrl, type RepositoryLocation } from './pullRequest.ts';
+import { isSameRepository, parseRemoteUrl, type RepositoryLocation } from './gitHub.ts';
 
 const run = promisify(execFile);
 
@@ -42,6 +42,9 @@ interface Branch {
   ahead?: number;
 }
 
+/** Runs Git in the folder of a repository, and returns what it prints. */
+type RunGit = (...args: string[]) => Promise<string>;
+
 /** A branch of a repository on GitHub. */
 export interface RemoteBranch {
   repository: RepositoryLocation;
@@ -72,13 +75,44 @@ export interface LocalBranch {
   push: () => Promise<RepositoryLocation>;
 }
 
-/** Finds the branch that is checked out, and asks the person only when there is a choice. */
-export async function pickBranch(): Promise<LocalBranch | undefined> {
-  const api = await openGit();
-  const repository = await pickRepository(api.repositories);
-  if (!repository) {
+/** A copy of a repository on this computer. */
+export interface LocalCopy {
+  folder: vscode.Uri;
+  /** The repository on GitHub that it belongs to. */
+  home: RepositoryLocation;
+  /** Lists the files, except those that Git ignores. */
+  listFiles: () => Promise<string[]>;
+}
+
+/** Finds the repository that is open, and asks the person only when there are several. */
+export async function pickCopy(title: string): Promise<LocalCopy | undefined> {
+  const picked = await pickRepository(title);
+  if (!picked) {
     return undefined;
   }
+  const { repository, git } = picked;
+  const remotes = needRemotes(repository);
+  const { upstream } = repository.state.HEAD ?? {};
+  const usual = remotes.find(({ name }) => name === upstream?.remote) ?? remotes.find(({ name }) => name === 'origin');
+  return {
+    folder: repository.rootUri,
+    home: (usual ?? remotes[0]).location,
+
+    async listFiles() {
+      const list = async (...options: string[]) => (await git('ls-files', '-z', ...options)).split('\0').filter(Boolean);
+      const deleted = await list('--deleted');
+      return (await list('--cached', '--others', '--exclude-standard')).filter(path => !deleted.includes(path));
+    },
+  };
+}
+
+/** Finds the branch that is checked out, and asks the person only when there is a choice. */
+export async function pickBranch(): Promise<LocalBranch | undefined> {
+  const picked = await pickRepository('Which repository is the pull request for?');
+  if (!picked) {
+    return undefined;
+  }
+  const { repository, git } = picked;
   const { HEAD } = repository.state;
   const name = HEAD?.name;
   if (!name) {
@@ -88,11 +122,6 @@ export async function pickBranch(): Promise<LocalBranch | undefined> {
   if (!remote) {
     return undefined;
   }
-
-  const git = async (...args: string[]) => {
-    const options = { cwd: repository.rootUri.fsPath, maxBuffer: 100_000_000, windowsHide: true };
-    return (await run(api.git.path, args, options)).stdout.trim();
-  };
 
   return {
     name,
@@ -173,19 +202,27 @@ async function openGit(): Promise<Git> {
   return api;
 }
 
-async function pickRepository(repositories: LocalRepository[]): Promise<LocalRepository | undefined> {
+async function pickRepository(title: string): Promise<{ repository: LocalRepository; git: RunGit } | undefined> {
+  const api = await openGit();
+  const { repositories } = api;
   if (repositories.length === 0) {
     throw new Error('Open the folder of a Git repository first.');
   }
-  if (repositories.length === 1) {
-    return repositories[0];
+  const repository = repositories.length === 1 ? repositories[0] : await askForRepository(repositories, title);
+  if (!repository) {
+    return undefined;
   }
+  const options = { cwd: repository.rootUri.fsPath, maxBuffer: 100_000_000, windowsHide: true };
+  return { repository, git: async (...args) => (await run(api.git.path, args, options)).stdout.trim() };
+}
+
+async function askForRepository(repositories: LocalRepository[], title: string): Promise<LocalRepository | undefined> {
   const items = repositories.map(repository => ({
     label: basename(repository.rootUri.path),
     description: repository.state.HEAD?.name,
     repository,
   }));
-  const item = await vscode.window.showQuickPick(items, { title: 'Which repository is the pull request for?' });
+  const item = await vscode.window.showQuickPick(items, { title });
   return item?.repository;
 }
 
@@ -203,11 +240,16 @@ function findRemotes({ state }: LocalRepository): Remote[] {
   });
 }
 
-async function pickRemote(repository: LocalRepository, { name, upstream }: Branch): Promise<Remote | undefined> {
+function needRemotes(repository: LocalRepository): Remote[] {
   const remotes = findRemotes(repository);
   if (remotes.length === 0) {
     throw new Error('This repository has no remote on GitHub yet.');
   }
+  return remotes;
+}
+
+async function pickRemote(repository: LocalRepository, { name, upstream }: Branch): Promise<Remote | undefined> {
+  const remotes = needRemotes(repository);
   // A new branch often follows the one it was made from, such as origin/main. That says nothing about where it goes.
   const own = remotes.find(remote => upstream?.name === name && upstream?.remote === remote.name);
   if (own || remotes.length === 1) {

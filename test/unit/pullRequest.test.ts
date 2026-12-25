@@ -1,18 +1,13 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
+import { apiUrl, GitHubError, isSameRepository, parseRemoteUrl, readFile, readRepository } from '../../src/gitHub.ts';
 import {
-  apiUrl,
   findPullRequests,
-  GitHubError,
-  isSameRepository,
   listBranches,
   listReviewers,
   parsePullRequestUrl,
-  parseRemoteUrl,
   postReview,
-  readFile,
   readPullRequest,
-  readRepository,
   readTemplates,
 } from '../../src/pullRequest.ts';
 
@@ -128,13 +123,13 @@ test('reads every page of changed files, and who is asking', async () => {
 });
 
 test('reads a repository, and what it is a fork of', async () => {
-  const answer = { owner: { login: 'rin' }, name: 'shop', default_branch: 'main' };
-  const parent = { owner: { login: 'octo' }, name: 'shop', default_branch: 'develop' };
+  const answer = { owner: { login: 'rin' }, name: 'shop', default_branch: 'main', private: false, has_pages: false };
+  const parent = { owner: { login: 'octo' }, name: 'shop', default_branch: 'develop', private: true, has_pages: true };
   fakeGitHub({ '/repos/octo/shop': () => Response.json({ ...answer, parent }) });
   const origin = 'https://github.com';
   assert.deepEqual(await readRepository(location, 'secret', never), {
-    ...{ origin, owner: 'rin', repo: 'shop', defaultBranch: 'main' },
-    parent: { origin, owner: 'octo', repo: 'shop', defaultBranch: 'develop' },
+    ...{ origin, owner: 'rin', repo: 'shop', defaultBranch: 'main', isPrivate: false, hasPages: false },
+    parent: { origin, owner: 'octo', repo: 'shop', defaultBranch: 'develop', isPrivate: true, hasPages: true },
   });
   fakeGitHub({ '/repos/octo/shop': () => Response.json({ message: 'Not Found' }, { status: 404 }) });
   await assert.rejects(readRepository(location, 'secret', never), { message: /can’t find octo\/shop/ });

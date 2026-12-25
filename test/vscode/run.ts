@@ -1,10 +1,12 @@
 // Starts VS Code with this extension and a fake Copilot, and runs suite.ts inside it. Several windows share the tests.
 import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
 
 const root = join(import.meta.dirname, '..', '..');
-const windows = 3;
+// More windows don't help, because most of the time goes into starting Git.
+const windows = Math.min(4, Math.ceil(availableParallelism() / 4));
 // Without a path, this downloads a copy of VS Code into .vscode-test.
 const vscodeExecutablePath = process.env.VSCODE_PATH ?? (await downloadAndUnzipVSCode());
 
