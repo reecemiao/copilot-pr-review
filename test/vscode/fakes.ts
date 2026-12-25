@@ -4,12 +4,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import * as vscode from 'vscode';
-import { answerFromGit } from './gitApi.ts';
+import { answerFromGit, openPullRequests } from './gitApi.ts';
 
 export interface FakeCopilot {
   models: unknown[];
   answer: (report: (text: string) => void, token: vscode.CancellationToken) => Promise<void>;
-  requests: { model: string; prompt: string }[];
+  /** What it wants to look up before it answers: for each round, the names of the tools and what it gives them. */
+  lookUps: [tool: string, input: object][][];
+  /** Every round is a request of its own. The results are all that it has got to see by then. */
+  requests: { model: string; prompt: string; tools: string[]; results: string[] }[];
 }
 
 /** What the person does, and what VS Code asked or told them. */
@@ -168,7 +171,11 @@ export async function startGitHub(): Promise<() => void> {
     const byHand = gitHub.answers[path] as Answer | undefined;
     const byGit = isQuery || !byHand ? await answerFromGit(gitHub.folder, request.method!, path, body) : undefined;
     const [status, content, headers] = byGit ?? byHand ?? [404, { message: 'Not Found' }];
-    response.writeHead(status, headers).end(typeof content === 'string' ? content : JSON.stringify(content));
+    if (request.method === 'POST' && path.endsWith('/pulls') && status === 201) {
+      const { number, html_url } = content as { number: number; html_url: string };
+      openPullRequests.set(JSON.parse(body).head, { number, url: html_url });
+    }
+    response.writeHead(status, headers).end(typeof content === 'string' || content instanceof Buffer ? content : JSON.stringify(content));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   gitHub.address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

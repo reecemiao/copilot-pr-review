@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import * as vscode from 'vscode';
+import { betterFindingsTests } from './betterFindings.ts';
 import { docsTests } from './docs.ts';
 import { activity, gitHub, hasTab, list, page, person, startGitHub, until, type FakeCopilot } from './fakes.ts';
+import { openPullRequests } from './gitApi.ts';
 import { laterRoundsTests } from './laterRounds.ts';
 import { newPullRequestTests } from './newPullRequest.ts';
 import { removeRepositories } from './repositories.ts';
@@ -339,7 +341,7 @@ export async function run(): Promise<void> {
   // VS Code would look at the repositories after every change. The tests say when it has to.
   await vscode.workspace.getConfiguration('git').update('autorefresh', false, vscode.ConfigurationTarget.Global);
 
-  const allTests = Object.entries({ ...tests, ...newPullRequestTests, ...docsTests, ...laterRoundsTests });
+  const allTests = Object.entries({ ...tests, ...newPullRequestTests, ...docsTests, ...laterRoundsTests, ...betterFindingsTests });
   const { WINDOW, WINDOWS } = process.env;
   let failures = 0;
   for (const [name, test] of allTests.filter((_, index) => index % Number(WINDOWS) === Number(WINDOW))) {
@@ -348,9 +350,10 @@ export async function run(): Promise<void> {
     person.cancel = new vscode.CancellationTokenSource();
     Object.assign(person, { hasSignedIn: true, refusesToSignIn: false, confirms: true });
     const { signIns, choices, errors, questions, picks } = person;
-    for (const list of [signIns, choices, errors, questions, picks, gitHub.requests, copilot.requests]) {
+    for (const list of [signIns, choices, errors, questions, picks, gitHub.requests, copilot.requests, copilot.lookUps]) {
       list.length = 0;
     }
+    openPullRequests.clear();
     const search = (filter: string) => `/search/issues?q=is%3Apr+is%3Aopen+archived%3Afalse+${filter}%3A%40me&sort=updated&per_page=100`;
     const shop = { owner: { login: 'octo' }, name: 'shop', default_branch: 'main', private: true, has_pages: false };
     const found = { title: 'Export orders', html_url: `${gitHub.address}/octo/shop/pull/7`, user: { login: 'octocat' } };

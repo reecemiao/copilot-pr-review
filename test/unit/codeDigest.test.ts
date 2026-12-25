@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { listPaths, pickFiles, shortenFiles } from '../../src/codeDigest.ts';
+import { byImportance, isSearchable, listPaths, pickFiles, shortenFiles } from '../../src/codeDigest.ts';
 
 const file = (path: string, size = 1_000) => ({ path, size, sha: path });
 const pick = (...paths: string[]) => pickFiles(paths.map(path => file(path)), Infinity).map(({ path }) => path);
@@ -24,6 +24,26 @@ test('picks the files that say the most about a project', () => {
     'src/config.ts',
     'src/orders/export.ts',
     'examples/README.md',
+  ]);
+});
+
+test('keeps secrets away from Copilot when it looks something up', () => {
+  const allowed = ['src/orders.ts', 'README.md', 'src/build/index.ts', '.github/workflows/test.yml', 'src/environment.ts', 'src/key.ts', 'src/keys/index.ts'];
+  assert.deepEqual(allowed.filter(path => !isSearchable(path)), []);
+  const secrets = ['.env', 'api/.env.local', '.npmrc', 'certs/shop.pem', 'server.key', 'deploy/id_rsa', 'app.KEYSTORE'];
+  assert.deepEqual(secrets.filter(isSearchable), []);
+});
+
+test('knows where to look first', () => {
+  const paths = ['node_modules/a/index.js', 'README.md', 'src/orders.ts', 'dist/app.js', 'test/orders.ts', 'src/app.ts', 'src/app.css'];
+  assert.deepEqual(paths.map(path => ({ path })).sort(byImportance).map(({ path }) => path), [
+    'src/orders.ts',
+    'src/app.ts',
+    'README.md',
+    'test/orders.ts',
+    'src/app.css',
+    'node_modules/a/index.js',
+    'dist/app.js',
   ]);
 });
 

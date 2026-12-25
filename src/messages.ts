@@ -1,7 +1,7 @@
 // What the extension and the pages in its tabs tell each other. The pages run outside of VS Code's extension host, so
 // nothing in here may depend on that.
 import type { DiffLine } from './diff.ts';
-import type { Finding, Verdict } from './findings.ts';
+import type { Finding, Guide, Verdict } from './findings.ts';
 import type { Decision } from './pullRequest.ts';
 
 /** A comment on GitHub. */
@@ -35,10 +35,19 @@ export interface Review {
   hasHistory: boolean;
   /** What to know about how complete the findings are. */
   notes: string[];
+  /** The page with the rules of the team, if there are any. */
+  rulesUrl?: string;
+  /** Only for a large pull request. */
+  guide?: ShownGuide;
   findings: Finding[];
   /** The comments that are still open from before. */
   earlier: EarlierComment[];
   summary: string;
+}
+
+export interface ShownGuide extends Guide {
+  /** The changed files that are in none of its steps. */
+  rest: string;
 }
 
 export interface EarlierComment extends OpenComment {
@@ -57,6 +66,9 @@ export interface Choice {
 
 export type MessageFromReview =
   | { type: 'openDiff'; finding: number }
+  | { type: 'openFile'; path: string }
+  /** The person never wants to see such findings again. The rule is as they left it. */
+  | { type: 'saveRule'; finding: number; rule: string }
   | { type: 'post'; choice: Choice }
   /** The comment is one of the earlier ones, by its position. */
   | { type: 'resolve'; comment: number }
@@ -67,6 +79,9 @@ export type MessageFromReview =
 export type MessageToReview =
   | { type: 'posted'; url: string }
   | { type: 'notPosted'; reason: string }
+  /** Tells in which pull request the rule is. */
+  | { type: 'ruleSaved'; finding: number; name: string; url: string }
+  | { type: 'ruleNotSaved'; finding: number; reason: string }
   | { type: 'resolved' | 'notResolved'; comment: number }
   | { type: 'problems'; problems: string[] };
 

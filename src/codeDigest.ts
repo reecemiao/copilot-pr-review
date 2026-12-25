@@ -22,6 +22,22 @@ const lessImportant =
 const notWrittenHere =
   /(^|\/)(node_modules|vendor|third_party|dist|build|out|target|coverage|generated|__snapshots__)\/|\.min\.|\.(g|pb|generated|designer)\.\w+$/i;
 
+/** Files that can hold passwords or keys. */
+const secret =
+  /(^|\/)(\.env(\..*)?|\.npmrc|\.netrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)|[^/]*\.(pem|key|pfx|p12|jks|keystore|kdbx))$/i;
+
+/** Whether Copilot may look something up in a file. */
+export function isSearchable(path: string): boolean {
+  return !secret.test(path);
+}
+
+/** Puts the code of the project itself before its tests, docs and settings, and before what nobody has written here. */
+export function byImportance(a: { path: string }, b: { path: string }): number {
+  const rankOf = ({ path }: { path: string }) =>
+    notWrittenHere.test(path) ? 2 : !code.test(path) || lessImportant.test(path) ? 1 : 0;
+  return rankOf(a) - rankOf(b);
+}
+
 /** Picks the files that say the most about a repository, and puts the most important ones first. */
 export function pickFiles(files: RemoteFile[], max: number): RemoteFile[] {
   const isAbout = ({ path }: RemoteFile) => aboutProject.test(basename(path)) && depthOf(path) <= 3;

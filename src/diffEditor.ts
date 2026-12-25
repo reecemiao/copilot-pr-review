@@ -16,12 +16,12 @@ export function registerDiffEditor(): vscode.Disposable {
   });
 }
 
-/** Shows a changed file in VS Code's own diff editor, at the lines of a finding. */
+/** Shows a changed file in VS Code's own diff editor, at the lines of a finding or at the first change. */
 export async function openDiff(
   location: PullRequestLocation,
   commit: string,
   { filename, status, patch = '' }: ChangedFile,
-  { side, startLine, line, snippet }: Place,
+  place?: Place,
 ): Promise<void> {
   const { origin, owner, repo, number } = location;
   const path = `/${owner}/${repo}/${number}/${commit}/${filename}`;
@@ -34,10 +34,14 @@ export async function openDiff(
     contents.set(before.toString(), undoPatch(content, parsePatch(patch)));
   }
 
-  // The selection belongs to the new version. Lines that are gone don't have a place there, but their neighbors do.
+  const title = `${basename(filename)} (${repo}#${number})`;
+  const options: vscode.TextDocumentShowOptions = place ? { selection: linesOf(place) } : {};
+  await vscode.commands.executeCommand('vscode.diff', before, after, title, options);
+}
+
+/** Finds the lines of a finding in the new version. Lines that are gone have no place there, but their neighbors do. */
+function linesOf({ side, startLine, line, snippet }: Place): vscode.Range {
   const neighbor = snippet.find(({ newLine }) => newLine)?.newLine ?? 1;
   const [first, last] = side === 'RIGHT' ? [startLine, line] : [neighbor, neighbor];
-  await vscode.commands.executeCommand('vscode.diff', before, after, `${basename(filename)} (${repo}#${number})`, {
-    selection: new vscode.Range(first - 1, 0, last, 0),
-  } satisfies vscode.TextDocumentShowOptions);
+  return new vscode.Range(first - 1, 0, last, 0);
 }

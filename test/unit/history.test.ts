@@ -36,7 +36,7 @@ test('remembers what a person has decided against', () => {
   assert.deepEqual(dismissed.read('shop/1'), []);
   dismissed.add('shop/1', [{ path, text: 'One' }]);
   dismissed.add('shop/2', [{ path, text: 'Other' }]);
-  dismissed.add('shop/1', [{ path, text: 'Two' }]);
+  dismissed.add('shop/1', [{ path, text: 'One' }, { path, text: 'Two' }]);
   assert.deepEqual(dismissed.read('shop/1').map(({ text }) => text), ['One', 'Two']);
 
   // It doesn't grow forever. What was used last stays.

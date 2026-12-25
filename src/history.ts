@@ -22,9 +22,10 @@ export function openDismissed(memory: vscode.Memento): Dismissed {
     read: pullRequest => readAll()[pullRequest] ?? [],
     add(pullRequest, points) {
       const { [pullRequest]: old = [], ...others } = readAll();
+      const isNew = ({ path, text }: Point) => !old.some(point => point.path === path && point.text === text);
       // The newest one goes to the end, and the oldest ones drop out.
       const kept = Object.entries(others).slice(1 - maxPullRequests);
-      void memory.update(key, Object.fromEntries([...kept, [pullRequest, [...old, ...points]]]));
+      void memory.update(key, Object.fromEntries([...kept, [pullRequest, [...old, ...points.filter(isNew)]]]));
     },
   };
 }
