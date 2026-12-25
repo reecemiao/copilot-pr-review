@@ -33,10 +33,10 @@ export async function answerFromGit(folder: string, method: string, path: string
     }
     case 'GET trees': {
       const [sha, isRecursive] = name.split('?recursive=');
-      const lines = (await git(['ls-tree', '-z', ...(isRecursive ? ['-r', '-t'] : []), sha])).split('\0').filter(Boolean);
+      const lines = (await git(['ls-tree', '-z', '-l', ...(isRecursive ? ['-r', '-t'] : []), sha])).split('\0').filter(Boolean);
       const tree = lines.map(line => {
-        const [, mode, type, sha, path] = /^(\d+) (\w+) (\w+)\t(.*)$/s.exec(line)!;
-        return { mode, type, sha, path };
+        const [, mode, type, sha, size, path] = /^(\d+) (\w+) (\w+) +(\d+|-)\t(.*)$/s.exec(line)!;
+        return { mode, type, sha, path, ...(type === 'blob' && { size: Number(size) }) };
       });
       return [200, { tree }];
     }
@@ -48,9 +48,13 @@ export async function answerFromGit(folder: string, method: string, path: string
       return [201, { sha: await writeTree(git, input.tree) }];
     case 'POST commits':
       return [201, { sha: await commit(git, input.tree, input.parents, input.message) }];
-    case 'POST refs':
-      await git(['update-ref', input.ref, input.sha, '']);
-      return [201, {}];
+    case 'POST refs': {
+      const isNew = await git(['update-ref', input.ref, input.sha, '']).then(() => true, () => false);
+      return isNew ? [201, {}] : [422, { message: 'Reference already exists' }];
+    }
+    case 'DELETE refs':
+      await git(['update-ref', '-d', `refs/${decodeURIComponent(name)}`]);
+      return [204, ''];
     case 'PATCH refs': {
       const isNext = await git(['merge-base', '--is-ancestor', `refs/${name}`, input.sha]).then(() => true, () => false);
       if (!isNext) {

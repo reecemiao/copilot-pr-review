@@ -95,6 +95,7 @@ export interface DocsWebsite {
 export type WebsitePlace = 'folder' | 'branch';
 
 export type MessageFromDocsWebsite =
+  | { type: 'writeFirstDocs' }
   | { type: 'addFiles' }
   | { type: 'addToMenu' }
   | { type: 'publish'; pages: string[] };
@@ -102,6 +103,29 @@ export type MessageFromDocsWebsite =
 export type MessageToDocsWebsite =
   | { type: 'done'; result: string; website: DocsWebsite }
   | { type: 'notDone'; reason: string };
+
+/** The first docs of a repository, the way Copilot wrote them. */
+export interface FirstDocs {
+  repository: string;
+  notes: string[];
+  pages: { path: string; text: string }[];
+  /** The description of the pull request. */
+  body: string;
+  /** Whether the files for a docs website should be part of it. It is missing when there is another website already. */
+  hasWebsite?: boolean;
+}
+
+/** The pages are the picked ones, with the text as the person left it. */
+export interface MessageFromFirstDocs {
+  type: 'open';
+  title: string;
+  body: string;
+  branch: string;
+  pages: { path: string; text: string }[];
+  hasWebsite: boolean;
+}
+
+export type MessageToFirstDocs = { type: 'opened'; name: string; url: string } | { type: 'notOpened'; reason: string };
 
 /** What a person prepares before a pull request is opened. */
 export interface NewPullRequest {

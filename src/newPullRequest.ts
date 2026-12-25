@@ -7,6 +7,7 @@ import type { BranchState, MessageFromNew, MessageToNew } from './messages.ts';
 import { openPage } from './page.ts';
 import { buildDraftPrompt, fitPrompt, readDraft } from './prompt.ts';
 import {
+  describeHead,
   findOpenPullRequests,
   listBranches,
   listReviewers,
@@ -216,12 +217,10 @@ async function openTab(app: App, branch: LocalBranch, surroundings: Surroundings
     const accessToken = await signIn(home.origin);
     const head = await branch.push();
     const { repository } = base;
-    const isElsewhere = !isSameRepository(head, repository);
     const { number, html_url } = await openPullRequest(repository, accessToken, {
       title,
       body,
-      head: isElsewhere ? `${head.owner}:${branch.name}` : branch.name,
-      ...(isElsewhere && head.owner === repository.owner && { head_repo: head.repo }),
+      ...describeHead(head, repository, branch.name),
       base: base.name,
       draft: isDraft,
     });

@@ -3,6 +3,7 @@ import { messageOf, type App } from './app.ts';
 import { registerDiffEditor } from './diffEditor.ts';
 import { checkDocsOf } from './docsCheck.ts';
 import { openDocsWebsite } from './docsWebsite.ts';
+import { writeFirstDocs } from './firstDocs.ts';
 import { GitHubError } from './gitHub.ts';
 import { prepareNewPullRequest } from './newPullRequest.ts';
 import { parsePullRequestUrl, type PullRequestLocation } from './pullRequest.ts';
@@ -41,6 +42,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     register('copilotPrReview.openPullRequest', () => prepareNewPullRequest(app)),
     register('copilotPrReview.openDocsWebsite', () => openDocsWebsite(app)),
+    register('copilotPrReview.writeFirstDocs', () => writeFirstDocs(app, false)),
     register('copilotPrReview.signIn', async () => {
       await signIn(homeAddress());
       refreshList();
