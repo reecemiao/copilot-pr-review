@@ -569,7 +569,7 @@ async function push(code: string): Promise<string> {
 }
 
 /** Lets GitHub answer with a pull request that is at this commit. */
-async function answerWith(sha: string): Promise<void> {
+export async function answerWith(sha: string): Promise<void> {
   const head = { ref: branch, sha, repo: { owner: { login: 'octo' }, name: 'shop' } };
   gitHub.answers[`${shop}/pulls/7`] = [200, { title: 'Export orders', body: '', state: 'open', user: { login: 'octocat' }, base: { ref: 'main' }, head }];
   gitHub.answers[`${shop}/pulls/7/files?per_page=100&page=1`] = [200, await listChanges(folder, 'octo/shop', 'main', sha)];
@@ -595,7 +595,7 @@ async function start(): Promise<void> {
 }
 
 /** Starts a review, and waits until the tab shows it. */
-async function review(): Promise<void> {
+export async function review(): Promise<void> {
   await start();
   await page('main');
 }

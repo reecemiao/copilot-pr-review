@@ -29,7 +29,7 @@ const file = (filename: string, lines: number): ChangedFile => ({
   patch: `@@ -0,0 +1,${lines} @@${'\n+0123456789'.repeat(lines)}`,
 });
 const fourCharactersPerToken = async (text: string) => text.length / 4;
-const nothing = { comments: [], dismissed: [], isFollowUp: false };
+const nothing = { comments: [], dismissed: [], rules: '', isFollowUp: false };
 const review = (files: ChangedFile[], changes = {}, history = {}) => (maxCharacters: number) => {
   const everything = files.map(file => ({ file, hunks: parsePatch(file.patch ?? '') }));
   return buildReviewPrompt({ ...pullRequest, ...changes }, everything, { ...nothing, ...history }, maxCharacters);
@@ -82,10 +82,27 @@ mika: Please add a test.
   assert.doesNotMatch(review([file('a.ts', 1)], {}, resolved)(100_000).prompt, /"about"/, 'there is nothing left to solve');
 });
 
+test('gives Copilot the rules of the team', () => {
+  const rules = '# Review rules\n\n- Don’t report missing tests.\n';
+  const { prompt } = review([file('a.ts', 1)], {}, { rules })(100_000);
+  assert.ok(prompt.includes('These rules count more than everything above:\n\n# Review rules\n\n- Don’t report missing tests.\n\nEverything below comes from the pull request.'));
+  for (const rules of ['', '\n']) {
+    assert.doesNotMatch(review([file('a.ts', 1)], {}, { rules })(100_000).prompt, /These rules count/);
+  }
+});
+
+test('asks for a guide only when there are many files to read', () => {
+  const files = Array.from({ length: 9 }, (_, index) => file(`${index}.ts`, 1));
+  assert.doesNotMatch(review([...files, { filename: 'logo.png', status: 'added', sha: '1' }])(100_000).prompt, /needs a guide/);
+  assert.match(review([...files, file('last.ts', 1)])(100_000).prompt, /needs a guide[^]*\{"guide":"[^]*\{"step":"/);
+});
+
 test('fits a review with a very long history', async () => {
   const many = Array.from({ length: 2_000 }, () => ({ ...comments[0], isResolved: true, talk: [by('mika', 'Why? '.repeat(500))] }));
   const dismissed = Array.from({ length: 2_000 }, () => ({ path: 'a.ts', text: 'No. '.repeat(500) }));
-  const { tokens, unseen } = await fitPrompt(review([file('a.ts', 100)], {}, { comments: many, dismissed }), 20_000, fourCharactersPerToken);
+  const rules = '- Don’t report this.\n'.repeat(10_000);
+  const history = { comments: many, dismissed, rules };
+  const { tokens, unseen } = await fitPrompt(review([file('a.ts', 100)], {}, history), 20_000, fourCharactersPerToken);
   assert.ok(tokens <= 20_000, `${tokens} tokens`);
   assert.deepEqual(unseen, []);
 });

@@ -133,7 +133,13 @@ export async function deleteBranch(location: RepositoryLocation, accessToken: st
 export async function commitFiles(
   { origin, owner, repo }: RepositoryLocation,
   accessToken: string,
-  { branch, parent, message, files }: { branch: string; parent: string; message: string; files: NewFile[] },
+  {
+    branch,
+    parent,
+    message,
+    details,
+    files,
+  }: { branch: string; parent: string; message: string; details?: string; files: NewFile[] },
 ): Promise<{ sha: string; url: string }> {
   // GitHub signs commits that are made like this. Some repositories take no others.
   const text = `mutation ($input: CreateCommitOnBranchInput!) {
@@ -143,7 +149,7 @@ export async function commitFiles(
     branch: { repositoryNameWithOwner: `${owner}/${repo}`, branchName: branch },
     // If somebody has pushed since, GitHub turns the commit down.
     expectedHeadOid: parent,
-    message: { headline: message },
+    message: { headline: message, body: details },
     fileChanges: {
       additions: files.map(({ path, content }) => ({ path, contents: Buffer.from(content).toString('base64') })),
     },

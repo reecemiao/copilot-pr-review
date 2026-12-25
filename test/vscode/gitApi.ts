@@ -6,7 +6,10 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-type Answer = [status: number, content: unknown];
+type Answer = [status: number, content: unknown, headers?: Record<string, string>];
+
+/** The open pull requests, by the names of their branches. Git doesn't know about those. */
+export const openPullRequests = new Map<string, { number: number; url: string }>();
 
 interface Entry {
   path: string;
@@ -23,6 +26,26 @@ export async function answerFromGit(folder: string, method: string, path: string
   if (place) {
     const files = await listChanges(folder, place, decodeURIComponent(base), head).catch(() => undefined);
     return files ? [200, { files }] : [404, { message: 'Not Found' }];
+  }
+  // GitHub sends people to another server for this.
+  const [, archive] = /^\/repos\/([^/]+\/[^/]+\/)tarball\/(?=\w+$)/.exec(path) ?? [];
+  if (archive) {
+    return [302, '', { location: path.replace(/^\/repos\/(.*)tarball/, '/codeload/$1legacy.tar.gz') }];
+  }
+  const [, from, version] = /^\/codeload\/(.+)\/legacy\.tar\.gz\/(\w+)$/.exec(path) ?? [];
+  if (from) {
+    const prefix = `--prefix=${from.replace('/', '-')}-${version.slice(0, 7)}/`;
+    const options = { cwd: join(folder, `${from}.git`), maxBuffer: 100_000_000, encoding: 'buffer' } as const;
+    return new Promise(resolve =>
+      execFile('git', ['archive', '--format=tar.gz', prefix, version], options, (error, output) =>
+        resolve(error ? [404, { message: 'Not Found' }] : [200, output]),
+      ),
+    );
+  }
+  const [, files, file, commitOrBranch] = /^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)\?ref=(\w+)$/.exec(path) ?? [];
+  if (files && folder) {
+    const read = gitIn(join(folder, `${files}.git`))(['cat-file', 'blob', `${commitOrBranch}:${decodeURIComponent(file)}`]);
+    return read.then(text => [200, text] as Answer, () => [404, { message: 'Not Found' }] as Answer);
   }
   const [, owner, repo, request] = /^\/repos\/([^/]+)\/([^/]+)\/git\/(.*)$/.exec(path) ?? [];
   if (!request) {
@@ -99,6 +122,15 @@ async function answerQuery(folder: string, { query, variables }: { query: string
     });
     return [200, { data: { repository: Object.fromEntries(await Promise.all(texts)) } }];
   }
+  if (query.includes('defaultBranchRef')) {
+    const git = gitIn(join(folder, variables.owner, `${variables.repo}.git`));
+    const refs = (await git(['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads'])).split('\n').map(line => {
+      const [name, oid] = line.split(' ');
+      return { name, target: { oid }, associatedPullRequests: { nodes: [openPullRequests.get(name)].filter(Boolean) } };
+    });
+    const nodes = refs.filter(({ name }) => name.includes(variables.name));
+    return [200, { data: { repository: { defaultBranchRef: refs.find(({ name }) => name === 'main'), refs: { nodes } } } }];
+  }
   if (!query.includes('createCommitOnBranch')) {
     return undefined;
   }
@@ -112,7 +144,7 @@ async function answerQuery(folder: string, { query, variables }: { query: string
   for (const { path, contents } of fileChanges.additions) {
     added.push({ path, sha: await git(['hash-object', '-w', '--stdin'], Buffer.from(contents, 'base64').toString()) });
   }
-  const sha = await commit(git, await writeTree(git, added, expectedHeadOid), [expectedHeadOid], message.headline);
+  const sha = await commit(git, await writeTree(git, added, expectedHeadOid), [expectedHeadOid], [message.headline, message.body].filter(Boolean).join('\n\n'));
   await git(['update-ref', ref, sha]);
   const url = `https://git.example.com/commit/${sha.slice(0, 7)}`;
   return [200, { data: { createCommitOnBranch: { commit: { sha, url } } } }];
@@ -148,7 +180,8 @@ function gitIn(repository: string): RunGit {
       child.stdin!.end(input);
     });
   return (args, input, index) => {
-    if (!['cat-file', 'hash-object', 'ls-tree'].includes(args[0])) {
+    // Behind the name of a branch, there can be something new.
+    if (!['cat-file', 'hash-object', 'ls-tree'].includes(args[0]) || args.at(-1)!.startsWith('HEAD:')) {
       return run(args, input, index);
     }
     const key = [repository, ...args, input].join('\0');

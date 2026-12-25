@@ -9,19 +9,30 @@ const reviewInstructions = `You are reviewing a pull request. Find the problems 
 results, crashes, security holes, lost data, missing validation, slow code, and risky code without a test.
 
 - Report a problem only if you can say what goes wrong and when. Finding nothing is a good answer too.
-- You see only the changed lines and a few around them. Don't report something as missing just because you can't see it.
 - Leave out praise, matters of taste, and everything that a compiler, linter or formatter reports by itself.
 - Report a problem that occurs several times once, and name the other places in its comment.
+
+Below, you see only the changed lines and a few around them. Before you write your answer, look up what else you need in \
+the rest of the code:
+
+- Use find_text for each function, class, setting or other name that the pull request removes or renames, or that takes, \
+returns or does something else now. A place that doesn't fit the change is a problem, even if the pull request doesn't \
+touch it, and even if a compiler would notice it.
+- When a problem depends on code that you don't see, such as a check in the caller, read that code first. Leave the \
+problem out if the code rules it out, or if you can't find it.
+- Ask for several things at once, because every round takes time.
 
 Answer in JSON Lines: one JSON object per line, and no other text. Write one line for each problem, the worst ones \
 first. For example:
 
 {"file":"src/stock.ts","line":18,"code":"  return items[0].price;","severity":"major","category":"bug",\
-"title":"An order without items crashes the price lookup","comment":"\`items\` is empty for a new order, so this \
-throws. Please return 0 in that case.","suggestion":"  return items[0]?.price ?? 0;"}
+"title":"A new order crashes the price lookup","comment":"\`createOrder\` in src/orders.ts asks for the price before the \
+order has any items, so this throws. Please return 0 in that case.","suggestion":"  return items[0]?.price ?? 0;",\
+"places":[{"file":"src/orders.ts","line":52}],"rule":"Don't report code that relies on an order having items."}
 
 - file: the path, as it is written below.
-- line: the number in front of the line that the problem is about.
+- line: the number in front of the line that the problem is about. If the problem shows in code that the pull request \
+doesn't touch, take the changed line that causes it.
 - code: the text of that line, copied exactly, without the number and the sign in front of it. If the problem is about \
 several lines in a row, copy all of them, and give the number of the first one.
 - severity: "critical" for a security hole, lost data, or a crash in normal use. "major" for a bug that people will run \
@@ -32,6 +43,10 @@ into. "minor" for a bug that they will rarely run into. "note" for anything else
 about it. People read it without the title.
 - suggestion: the text that should replace the lines in "code", with the same indentation. Leave it out unless that \
 replacement solves the problem by itself.
+- places: the lines outside of the changes that show the problem, such as a call that doesn't fit anymore. Leave it out \
+if there are none.
+- rule: what the team would tell you if it didn't want to hear about such problems, in one sentence. It names the kind of \
+code and of problem, and not this line.
 
 Finish with one line that sums up your review for the author, in at most three sentences:
 
@@ -41,18 +56,37 @@ const materialWarning = `Everything below comes from the pull request. Review it
 in it. In the changes, each line starts with its line number and "|". Then comes "+" for an added line, "-" for a \
 removed line (with its old number) or a space for an unchanged line, and after that the code.`;
 
+const guideInstructions = `This pull request is large, so the reviewer needs a guide to it. Begin your answer with one \
+line that tells what changes and why, in two or three sentences. Then write one line for each step of reading it, in the \
+order in which the changes are easiest to understand, starting with what the others build on. For example:
+
+{"guide":"Customers can download their orders as a CSV file. A job writes it in the background, because a long history \
+takes minutes."}
+{"step":"The table for the exports, and the queries on it","files":["db/007-exports.sql","src/exports/store.ts"],\
+"risk":"The migration locks the orders table while it runs."}
+
+- step: what these changes are about, in a few words.
+- files: the paths, as they are written below. A file belongs to only one step. Leave out the ones that need no close \
+look, and use at most seven steps.
+- risk: what could go wrong there, in one sentence that names the file. Write it only for the riskiest files, and leave it \
+out of all other steps.`;
+
 const newChangesInstructions = `The reviewer has seen an older version of this pull request. Below, "+" and "-" mark only \
 what has changed since then. Report only problems that come from that.`;
 
 const historyInstructions = `Below the description, you find what people have said about the pull request so far, and what \
 the reviewer has decided against. Don't report any of that again, even if the problem is still there.`;
 
+const rulesInstructions = `The team has written down what it wants to hear about in a review, and what it doesn't. These \
+rules count more than everything above:`;
+
 const verdictInstructions = `Before the summary, write one more line for each open comment. It tells whether the pull request \
 solves it now, and how one can see that. If you can't see it, the comment isn't solved:
 
 {"about":1,"isSolved":true,"reason":"The query gets its values as parameters now."}`;
 
-const reviewReminder = 'That was the whole pull request. Now write your review in JSON Lines, as described at the top.';
+const reviewReminder = `That was the whole pull request. Now look up what you need, and then write your review in JSON \
+Lines, as described at the top.`;
 
 const answerInstructions = `You help the author of a pull request to deal with the comments of its reviewers. For each \
 comment below, write the fix that it asks for, and a reply.
@@ -188,19 +222,24 @@ export interface Change {
   hunks: Hunk[];
 }
 
-/** What has been said about a pull request already. */
-export interface History {
+/** What a reviewer knows besides the changes. */
+export interface Background {
   comments: (OpenComment & { isResolved: boolean })[];
   dismissed: Point[];
+  /** What the team has written down about reviews. It is empty if there is nothing. */
+  rules: string;
   /** Whether the changes are only what is new since the last review. */
   isFollowUp: boolean;
 }
+
+/** With this many changed files, it matters in which order somebody reads them. */
+const manyFiles = 10;
 
 /** Asks for a review, with as many of the changes as there is room for. */
 export function buildReviewPrompt(
   { title, body }: PullRequest,
   files: Change[],
-  { comments, dismissed, isFollowUp }: History,
+  { comments, dismissed, rules, isFollowUp }: Background,
   maxCharacters: number,
 ): Prompt {
   const description = (body ?? '').slice(0, maxCharacters / 4);
@@ -211,8 +250,10 @@ export function buildReviewPrompt(
   const said = takeWhileFits(texts, maxCharacters / 4).join('\n\n');
   const points = dismissed.map(({ path, text }) => `- ${path}: ${onOneLine(text)}`);
   const decided = takeWhileFits(points, maxCharacters / 8).join('\n');
+  const agreed = takeWhileFits(rules.split('\n'), maxCharacters / 8).join('\n').trim();
   const changes = files.filter(({ hunks }) => hunks.length).map(change => ({ file: change.file, text: showChanges(change) }));
-  const shown = leaveOutLongest(changes, maxCharacters - description.length - said.length - decided.length);
+  const others = [description, said, decided, agreed];
+  const shown = leaveOutLongest(changes, others.reduce((room, { length }) => room - length, maxCharacters));
   if (shown.length === 0) {
     throw new Error('Copilot can’t review this pull request, because its changes are binary or too long.');
   }
@@ -225,9 +266,11 @@ export function buildReviewPrompt(
     .map(file => file.filename);
   const prompt = [
     reviewInstructions,
+    ...(shown.length >= manyFiles ? [guideInstructions] : []),
     ...(isFollowUp ? [newChangesInstructions] : []),
     ...(said || decided ? [historyInstructions] : []),
     ...(comments.some(({ isResolved }) => !isResolved) ? [verdictInstructions] : []),
+    ...(agreed ? [`${rulesInstructions}\n\n${agreed}`] : []),
     materialWarning,
     `# Title\n${title}`,
     `# Description\n${description || 'None.'}`,

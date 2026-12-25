@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { Tool } from './lookUps.ts';
 
 /** Lets the person pick one of the models that Copilot offers under their license. The title says what it is for. */
 export async function pickModel(title: string): Promise<vscode.LanguageModelChat | undefined> {
@@ -24,22 +25,51 @@ export function roomIn(model: vscode.LanguageModelChat, maxTokens: number): numb
   return Math.min(maxTokens, model.maxInputTokens * 0.7);
 }
 
+/** Copilot has to answer at some point, even if it still wants to look something up. */
+const maxRounds = 10;
+
 /**
  * Sends one prompt to Copilot. The first time, VS Code asks the person whether this extension may do that, and shows
- * them the justification.
+ * them the justification. If Copilot wants to use some of the tools, it gets what they say, and goes on.
  */
 export async function askCopilot(
   model: vscode.LanguageModelChat,
   prompt: string,
   justification: string,
   token: vscode.CancellationToken,
+  tools: Tool[] = [],
 ): Promise<string> {
-  const messages = [vscode.LanguageModelChatMessage.User(prompt)];
+  const { LanguageModelChatMessage, LanguageModelTextPart, LanguageModelToolCallPart, LanguageModelToolResultPart } = vscode;
+  const messages = [LanguageModelChatMessage.User(prompt)];
+  const options = {
+    justification,
+    ...(tools.length && { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }),
+  };
   let answer = '';
   try {
-    const response = await model.sendRequest(messages, { justification }, token);
-    for await (const text of response.text) {
-      answer += text;
+    for (let round = 1; round <= maxRounds; round++) {
+      const calls: vscode.LanguageModelToolCallPart[] = [];
+      // What it says before it looks something up is not part of its answer.
+      answer = '';
+      for await (const part of (await model.sendRequest(messages, options, token)).stream) {
+        if (part instanceof LanguageModelTextPart) {
+          answer += part.value;
+        } else if (part instanceof LanguageModelToolCallPart) {
+          calls.push(part);
+        }
+      }
+      if (calls.length === 0) {
+        break;
+      }
+      const results = calls.map(async ({ callId, name, input }) => {
+        const tool = tools.find(tool => tool.name === name);
+        const text = tool ? await tool.run((input ?? {}) as Record<string, unknown>) : `There is no tool ${name}.`;
+        return new LanguageModelToolResultPart(callId, [new LanguageModelTextPart(text)]);
+      });
+      messages.push(
+        LanguageModelChatMessage.Assistant([...(answer ? [new LanguageModelTextPart(answer)] : []), ...calls]),
+        LanguageModelChatMessage.User(await Promise.all(results)),
+      );
     }
   } catch (error) {
     throw new Error(explain(error), { cause: error });
