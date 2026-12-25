@@ -30,6 +30,79 @@ export type MessageFromReview = { type: 'openDiff'; finding: number } | { type: 
 
 export type MessageToReview = { type: 'posted'; url: string } | { type: 'notPosted'; reason: string };
 
+/** A change that Copilot proposes for a page of the docs. */
+export interface DocsEdit {
+  path: string;
+  /** Why the page needs it. */
+  reason: string;
+  /** The passage that changes, just as it is on the page. It is empty for a new page. */
+  before: string;
+  after: string;
+}
+
+/** What Copilot thinks a pull request changes for the docs. */
+export interface DocsCheck {
+  /** Such as octo/shop#7. */
+  name: string;
+  url: string;
+  title: string;
+  author: string;
+  notes: string[];
+  edits: DocsEdit[];
+  summary: string;
+  /** Whether there is a docs website with a menu, which gets a link to every new page. */
+  hasMenu: boolean;
+  /** The branch of the pull request, if somebody can still commit to it. */
+  branch?: string;
+}
+
+/** The picked edits, by their positions, with the text as the person left it. */
+export type PickedEdits = { edit: number; after: string }[];
+
+export type MessageFromDocsCheck =
+  | { type: 'commit'; message: string; edits: PickedEdits }
+  | { type: 'comment'; edits: PickedEdits };
+
+export type MessageToDocsCheck =
+  | { type: 'committed' | 'commented'; url: string; edits: PickedEdits }
+  | { type: 'notDone'; reason: string };
+
+/** What the setup check found out about a repository's docs. */
+export interface DocsWebsite {
+  repository: string;
+  /** What the docs folder is for. */
+  finding: string;
+  /** Whether only the person can tell if the whole folder may be published. */
+  isUndecided: boolean;
+  /** Where the website goes, if that is clear. */
+  place?: WebsitePlace;
+  /** Who can read the files once they are published. */
+  audience: string;
+  /** Everything in the docs folder. */
+  files: string[];
+  /** What a website in the docs folder still needs. */
+  missing: { path: string; purpose: string }[];
+  /** The pages that the menu doesn't lead to. */
+  notInMenu: string[];
+  /** The pages that can go to a branch of their own, and whether they are there already. */
+  pages: { path: string; isPublished: boolean }[];
+  /** What GitHub Pages does now, and what to choose there. */
+  settings: Record<WebsitePlace, string>;
+  settingsUrl: string;
+}
+
+/** A website can be in the docs folder, or on a branch of its own that has only some of the pages. */
+export type WebsitePlace = 'folder' | 'branch';
+
+export type MessageFromDocsWebsite =
+  | { type: 'addFiles' }
+  | { type: 'addToMenu' }
+  | { type: 'publish'; pages: string[] };
+
+export type MessageToDocsWebsite =
+  | { type: 'done'; result: string; website: DocsWebsite }
+  | { type: 'notDone'; reason: string };
+
 /** What a person prepares before a pull request is opened. */
 export interface NewPullRequest {
   /** The branch with the changes. */

@@ -2,8 +2,10 @@ import * as vscode from 'vscode';
 import { findPullRequests, parsePullRequestUrl, type FoundPullRequest } from './pullRequest.ts';
 import { findSignIn, homeAddress } from './signIn.ts';
 
-interface Item extends vscode.TreeItem {
+export interface Item extends vscode.TreeItem {
   children?: Item[];
+  /** The address of a pull request. */
+  url?: string;
 }
 
 const groups = [
@@ -69,5 +71,7 @@ function showPullRequest({ title, html_url, draft, user }: FoundPullRequest): It
     tooltip: `${title}\n${owner}/${repo}#${number} by ${user?.login ?? 'a deleted account'}`,
     iconPath: new vscode.ThemeIcon(draft ? 'git-pull-request-draft' : 'git-pull-request'),
     command: { command: 'copilotPrReview.reviewPullRequest', title: 'Review', arguments: [html_url] },
+    url: html_url,
+    contextValue: 'pullRequest',
   };
 }

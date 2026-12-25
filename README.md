@@ -1,12 +1,12 @@
 # copilot-pr-review
 VS Code extension for the whole pull request lifecycle: open, review, update and merge with help from GitHub Copilot, and keep the docs on GitHub Pages up to date.
 
-**So far, it opens and reviews pull requests.** Copilot writes the first version of the text and looks for problems, and you decide what gets posted. The planned docs website depends on a question that still needs a test: [does GitHub Pages publish while GitHub Actions is off?](pages-test/README.md)
+**So far, it opens and reviews pull requests, compares them with the docs, and turns the docs into a website.** Copilot writes the first version and looks for problems, and you decide what gets posted, committed or published. The website should work without GitHub Actions, but that still needs a test on your GitHub: [does GitHub Pages publish while GitHub Actions is off?](pages-test/README.md)
 
 ## Install it
 
 1. With Node.js 24.5 or later, run `npm install` and then `npm run package`.
-2. In the Extensions view of VS Code, open the **…** menu, choose **Install from VSIX…** and pick `copilot-pr-review-0.3.0.vsix`.
+2. In the Extensions view of VS Code, open the **…** menu, choose **Install from VSIX…** and pick `copilot-pr-review-0.4.0.vsix`.
 3. Sign in to Copilot in VS Code. Everything that Copilot writes for you uses some of your allowance.
 4. If your pull requests aren’t on github.com, add your GitHub address to the setting `github-enterprise.uris`, such as `https://octocat.ghe.com`. Before VS Code had that setting, it was `github-enterprise.uri`.
 
@@ -43,10 +43,41 @@ Good to know:
 - The review belongs to the commit that Copilot saw. Commits that are pushed later aren’t part of it.
 - Closing the tab or VS Code discards everything that you haven’t posted.
 
+## Check the docs of a pull request
+
+1. In the list, point at a pull request and click the book next to it. For any other, run **Copilot PR Review: Check the Docs of a Pull Request** from the Command Palette, and paste its URL.
+2. Pick a Copilot model. A tab opens with edits for the pages that the pull request makes wrong or incomplete, and sometimes with a new page.
+3. Tick the edits that you want to use. **Edit text** lets you change their wording.
+4. Click **Commit to the pull request**. If the author should decide, click **Send as a comment** instead.
+
+Good to know:
+
+- The docs are the README at the top of the repository and the pages in its `docs` folder: Markdown, reStructuredText or AsciiDoc.
+- The commit goes to the branch of the pull request, so you have to be allowed to push there. For a fork, its owner has to allow edits by maintainers.
+- In a very large `docs` folder, Copilot sees the pages that have the most to do with the changes. The tab tells you what it didn’t see.
+- If the repository has a docs website from this extension, the check also tells you what is missing there, and new pages get a link in its menu.
+
+## Make a website from the docs
+
+1. Open the repository in VS Code. Click the globe above the list, or run **Copilot PR Review: Set Up or Publish the Docs Website** from the Command Palette.
+2. The tab tells you what the `docs` folder is for, and what a website still needs:
+   - If there is no folder yet, or this extension has set it up, **Add these files** adds what is missing. Commit the files and open a pull request. From then on, every merge updates the website.
+   - If MkDocs, Docusaurus, Sphinx, Jekyll or something else already makes a website from the folder, the folder stays as it is. You can choose pages, and **Publish docs** copies them to a branch of their own, `gh-pages`. Somebody has to click it again after a merge.
+   - If nothing uses the folder yet, you see all of its files and decide between these two ways.
+3. Follow the link to the settings of GitHub Pages, and choose what the tab says. This takes somebody who manages the repository.
+
+Good to know:
+
+- The website turns Markdown into pages in the reader’s browser, so there is nothing to build. It has a menu, a search, a dark theme and Mermaid charts.
+- The menu is the list in `docs/SUMMARY.md`. You can change its order, names and groups. The website’s name is the title in `docs/index.html`.
+- The scripts in `docs/site` are always the same, and the extension replaces them when it has newer ones. They take up about 3 MB, most of it for the charts.
+- It shows pages the way GitHub does, except for formulas, footnotes and emoji names such as `:tada:`.
+- The website of a private repository can be public. The tab tells you who can open it.
+
 ## What it sends and where
 
-- **To Copilot:** when you start a review, the title, the description and the changes of that pull request. When you click **Write with Copilot**, your commit messages, the changes and the template.
-- **To GitHub:** only what you post with **Post review** or **Open pull request**. The sign-in would allow more, because GitHub has no narrower permission for private repositories.
+- **To Copilot:** when you start a review, the title, the description and the changes of that pull request. When you click **Write with Copilot**, your commit messages, the changes and the template. When you check the docs, the pull request and pages of the docs.
+- **To GitHub:** only what you send with **Post review**, **Open pull request**, **Commit to the pull request**, **Send as a comment** or **Publish docs**. The sign-in would allow more, because GitHub has no narrower permission for private repositories.
 
 ## When something goes wrong
 
@@ -59,6 +90,10 @@ Good to know:
 | GitHub can’t find …, or your account can’t see it. | If you use several GitHub accounts, run **Manage Extension Account Preferences** from the Command Palette, and pick the right one. |
 | GitHub answered 422: … | GitHub turned down what you wanted to post, and the rest of the message says why. Everything you wrote is still in the tab. |
 | Git can’t push … | The rest of the message is Git’s reason. Often, somebody else pushed to the same branch, and you have to pull first. |
+| GitHub answered: Expected branch to point to … | Somebody has pushed to the pull request since you checked its docs. Check them again. |
+| Your account can’t change … | You need permission to push to that repository. |
+| Git ignores …, so the website would never get it. | A rule in your `.gitignore` covers this file. If the rule is `site/`, for example, `/site/` leaves `docs/site` alone. |
+| GitHub hasn’t published it yet. | The first time can take ten minutes. If it stays like this, GitHub Actions may be off, and [this test](pages-test/README.md) shows whether GitHub Pages can work without it. |
 | … wasn’t pushed, so there is no pull request yet. | Git refused, and VS Code showed the reason in a message of its own. Solve that first, and click **Open pull request** again. |
 
 ## Working on the code
@@ -66,6 +101,7 @@ Good to know:
 Press F5 in VS Code to run the extension from the source code. VS Code then ignores a company’s list of allowed extensions, so try the packaged one as well.
 
 - `src` is the extension, and `webview` has the pages inside its tabs. A page has no access to VS Code, Git or GitHub. It only exchanges the messages in `src/messages.ts` with the extension.
+- `site` is the docs website. `npm run compile` puts it into `dist/site`, together with the two libraries that it needs: marked for Markdown, and Mermaid for charts.
 - `npm run test:unit` tests the parts that don’t need VS Code.
-- `npm run test:vscode` tests the extension inside VS Code, in three windows at once. GitHub and Copilot are fake, so it posts nothing and uses nobody’s allowance. Git is real, but works only in a temporary folder. It downloads a copy of VS Code first. To use an installed one, put the path of its executable in `VSCODE_PATH`.
+- `npm run test:vscode` tests the extension inside VS Code, in several windows at once. GitHub and Copilot are fake, so it posts nothing and uses nobody’s allowance. Git is real, but works only in a temporary folder. It downloads a copy of VS Code first. To use an installed one, put the path of its executable in `VSCODE_PATH`.
 - `npm test` does both.

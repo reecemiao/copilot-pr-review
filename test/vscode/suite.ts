@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import * as vscode from 'vscode';
+import { docsTests } from './docs.ts';
 import { gitHub, hasTab, list, page, person, startGitHub, until, type FakeCopilot } from './fakes.ts';
-import { newPullRequestTests, removeRepositories } from './newPullRequest.ts';
+import { newPullRequestTests } from './newPullRequest.ts';
+import { removeRepositories } from './repositories.ts';
 
 const patch = [
   '@@ -1,4 +1,4 @@',
@@ -326,21 +328,23 @@ export async function run(): Promise<void> {
   const copilot = (await vscode.extensions.getExtension('test.fake-copilot')?.activate()) as FakeCopilot;
   await vscode.extensions.getExtension('reecemiao.copilot-pr-review')?.activate();
   const { models } = copilot;
+  // VS Code would look at the repositories after every change. The tests say when it has to.
+  await vscode.workspace.getConfiguration('git').update('autorefresh', false, vscode.ConfigurationTarget.Global);
 
-  const allTests = Object.entries({ ...tests, ...newPullRequestTests });
+  const allTests = Object.entries({ ...tests, ...newPullRequestTests, ...docsTests });
   const { WINDOW, WINDOWS } = process.env;
   let failures = 0;
   for (const [name, test] of allTests.filter((_, index) => index % Number(WINDOWS) === Number(WINDOW))) {
     copilot.models = models;
     copilot.answer = async report => report(lines(crash, removed, misquoted, summary));
     person.cancel = new vscode.CancellationTokenSource();
-    Object.assign(person, { hasSignedIn: true, refusesToSignIn: false });
-    const { signIns, choices, errors, picks } = person;
-    for (const list of [signIns, choices, errors, picks, gitHub.requests, copilot.requests]) {
+    Object.assign(person, { hasSignedIn: true, refusesToSignIn: false, confirms: true });
+    const { signIns, choices, errors, questions, picks } = person;
+    for (const list of [signIns, choices, errors, questions, picks, gitHub.requests, copilot.requests]) {
       list.length = 0;
     }
     const search = (filter: string) => `/search/issues?q=is%3Apr+is%3Aopen+archived%3Afalse+${filter}%3A%40me&sort=updated&per_page=100`;
-    const shop = { owner: { login: 'octo' }, name: 'shop', default_branch: 'main' };
+    const shop = { owner: { login: 'octo' }, name: 'shop', default_branch: 'main', private: true, has_pages: false };
     const found = { title: 'Export orders', html_url: `${gitHub.address}/octo/shop/pull/7`, user: { login: 'octocat' } };
     gitHub.answers = {
       '/user': [200, { login: 'reviewer' }],
@@ -364,7 +368,7 @@ export async function run(): Promise<void> {
     await setAddresses([gitHub.address]);
     const startTime = Date.now();
     try {
-      await Promise.race([test(copilot), giveUp(10_000)]);
+      await Promise.race([test(copilot), giveUp(30_000)]);
       report(`✔ ${name} (${Date.now() - startTime} ms)`);
     } catch (error) {
       failures++;

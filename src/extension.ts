@@ -1,9 +1,12 @@
 import * as vscode from 'vscode';
 import { messageOf, type App } from './app.ts';
 import { registerDiffEditor } from './diffEditor.ts';
+import { checkDocsOf } from './docsCheck.ts';
+import { openDocsWebsite } from './docsWebsite.ts';
+import { GitHubError } from './gitHub.ts';
 import { prepareNewPullRequest } from './newPullRequest.ts';
-import { GitHubError, parsePullRequestUrl } from './pullRequest.ts';
-import { showPullRequestList } from './pullRequestList.ts';
+import { parsePullRequestUrl, type PullRequestLocation } from './pullRequest.ts';
+import { showPullRequestList, type Item } from './pullRequestList.ts';
 import { reviewPullRequest } from './review.ts';
 import { homeAddress, signIn, UnknownAddressError } from './signIn.ts';
 
@@ -25,13 +28,19 @@ export function activate(context: vscode.ExtensionContext): void {
     log,
     registerDiffEditor(),
     register('copilotPrReview.reviewPullRequest', async argument => {
-      // The list passes a URL. VS Code itself passes other things, when somebody uses the button above the list.
-      const location = parsePullRequestUrl(typeof argument === 'string' ? argument : ((await askForUrl()) ?? ''));
+      const location = await findPullRequest(argument, 'Review a Pull Request');
       if (location) {
         await reviewPullRequest(app, location);
       }
     }),
+    register('copilotPrReview.checkDocs', async argument => {
+      const location = await findPullRequest(argument, 'Check the Docs of a Pull Request');
+      if (location) {
+        await checkDocsOf(app, location);
+      }
+    }),
     register('copilotPrReview.openPullRequest', () => prepareNewPullRequest(app)),
+    register('copilotPrReview.openDocsWebsite', () => openDocsWebsite(app)),
     register('copilotPrReview.signIn', async () => {
       await signIn(homeAddress());
       refreshList();
@@ -51,9 +60,17 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 }
 
-async function askForUrl(): Promise<string | undefined> {
+/** Finds out which pull request a command is for. Without one from the list, the person has to paste a URL. */
+async function findPullRequest(argument: unknown, title: string): Promise<PullRequestLocation | undefined> {
+  // A click on the list passes a URL, and a button on it passes the whole item. The buttons above the list pass
+  // something else.
+  const url = typeof argument === 'string' ? argument : (argument as Item | undefined)?.url;
+  return parsePullRequestUrl(url ?? (await askForUrl(title)) ?? '');
+}
+
+async function askForUrl(title: string): Promise<string | undefined> {
   return vscode.window.showInputBox({
-    title: 'Review a Pull Request',
+    title,
     prompt: 'Paste the URL of a pull request.',
     placeHolder: 'https://github.com/owner/repository/pull/1',
     ignoreFocusOut: true,

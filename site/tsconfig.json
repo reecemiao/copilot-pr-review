@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // The viewer runs in the reader's browser.
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": [],
+    "rootDir": "..",
+    "outDir": "../dist",
+    "sourceMap": false
+  },
+  "include": ["."],
+  "exclude": ["build.ts"]
+}

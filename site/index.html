@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en" data-source="{{source}}"{{partial}}>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="generator" content="Copilot PR Review">
+    <!-- Whatever the pages contain, only the scripts in the site folder can run. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:; media-src *; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>{{name}}</title>
+    <link rel="stylesheet" href="site/viewer.css">
+    <script type="module" src="site/viewer.js" blocking="render"></script>
+  </head>
+  <body>
+    <noscript>This website needs JavaScript. You can read its pages <a href="{{source}}">on GitHub</a> instead.</noscript>
+  </body>
+</html>

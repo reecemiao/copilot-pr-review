@@ -1,6 +1,6 @@
 // The page in the tab where a pull request is prepared.
 import type { BranchState, MessageFromNew, MessageToNew, NewPullRequest } from '../src/messages.ts';
-import { byId, element, onMessage, readData, tellExtension } from './dom.ts';
+import { byId, element, onMessage, readData, showLinks, tellExtension } from './dom.ts';
 
 const title = byId<HTMLInputElement>('title');
 const body = byId<HTMLTextAreaElement>('body');
@@ -68,11 +68,6 @@ function showState({ into, reviewers, commits, notes }: BranchState): void {
   const shown = commits.slice(-10).map(subject => element('li', {}, subject));
   const rest = commits.length - shown.length;
   byId('commits').replaceChildren(...(rest ? [element('li', { className: 'hint' }, `${rest} older ones`)] : []), ...shown);
-}
-
-function showLinks(text: string): (Node | string)[] {
-  // Every second part is an address.
-  return text.split(/(https?:\/\/\S+)/).map((part, index) => (index % 2 ? element('a', { href: part }, part) : part));
 }
 
 function open(): void {

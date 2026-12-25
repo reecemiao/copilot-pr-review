@@ -32,3 +32,11 @@ export function element<Tag extends keyof HTMLElementTagNameMap>(
   node.append(...content);
   return node;
 }
+
+/** Turns the addresses in a text into links. */
+export function showLinks(text: string): (Node | string)[] {
+  // Every second part is an address. The full stop at the end of a sentence doesn't belong to it.
+  return text
+    .split(/(https?:\/\/\S*[^\s.])/)
+    .map((part, index) => (index % 2 ? element('a', { href: part }, part) : part));
+}

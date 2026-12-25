@@ -2,21 +2,17 @@ import * as vscode from 'vscode';
 import { messageOf, withProgress, type App } from './app.ts';
 import { askCopilot, pickModel, roomIn } from './copilot.ts';
 import { pickBranch, type LocalBranch, type RemoteBranch } from './git.ts';
+import { isSameRepository, readRepository, readViewer, type Repository, type RepositoryLocation } from './gitHub.ts';
 import type { BranchState, MessageFromNew, MessageToNew } from './messages.ts';
 import { openPage } from './page.ts';
 import { buildDraftPrompt, fitPrompt, readDraft } from './prompt.ts';
 import {
   findOpenPullRequests,
-  isSameRepository,
   listBranches,
   listReviewers,
   openPullRequest,
-  readRepository,
   readTemplates,
-  readViewer,
   requestReviewers,
-  type Repository,
-  type RepositoryLocation,
   type Reviewers,
 } from './pullRequest.ts';
 import { signIn } from './signIn.ts';

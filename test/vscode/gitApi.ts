@@ -1,0 +1,131 @@
+// Answers the way GitHub does when somebody reads or changes files. Behind it are real repositories, so a test can look
+// at them with Git afterwards.
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+type Answer = [status: number, content: unknown];
+
+interface Entry {
+  path: string;
+  sha: string;
+}
+
+/** The folder has a bare repository for each owner and name. Returns undefined for a request that isn't about files. */
+export async function answerFromGit(folder: string, method: string, path: string, body: string): Promise<Answer | undefined> {
+  const input = body ? JSON.parse(body) : {};
+  if (path === '/api/graphql') {
+    return answerQuery(folder, input);
+  }
+  const [, owner, repo, request] = /^\/repos\/([^/]+)\/([^/]+)\/git\/(.*)$/.exec(path) ?? [];
+  if (!request) {
+    return undefined;
+  }
+  const git = gitIn(join(folder, owner, `${repo}.git`));
+  const [, kind, name = ''] = /^(\w+)(?:\/(.*))?$/.exec(request)!;
+  const notFound: Answer = [404, { message: 'Not Found' }];
+  switch (`${method} ${kind}`) {
+    case 'GET ref': {
+      const sha = await git(['rev-parse', '--verify', '-q', `refs/${decodeURIComponent(name)}`]).catch(() => '');
+      return sha ? [200, { object: { sha } }] : notFound;
+    }
+    case 'GET trees': {
+      const [sha, isRecursive] = name.split('?recursive=');
+      const lines = (await git(['ls-tree', '-z', ...(isRecursive ? ['-r', '-t'] : []), sha])).split('\0').filter(Boolean);
+      const tree = lines.map(line => {
+        const [, mode, type, sha, path] = /^(\d+) (\w+) (\w+)\t(.*)$/s.exec(line)!;
+        return { mode, type, sha, path };
+      });
+      return [200, { tree }];
+    }
+    case 'GET commits':
+      return [200, { tree: { sha: await git(['rev-parse', `${name}^{tree}`]) } }];
+    case 'POST blobs':
+      return [201, { sha: await git(['hash-object', '-w', '--stdin'], input.content) }];
+    case 'POST trees':
+      return [201, { sha: await writeTree(git, input.tree) }];
+    case 'POST commits':
+      return [201, { sha: await commit(git, input.tree, input.parents, input.message) }];
+    case 'POST refs':
+      await git(['update-ref', input.ref, input.sha, '']);
+      return [201, {}];
+    case 'PATCH refs': {
+      const isNext = await git(['merge-base', '--is-ancestor', `refs/${name}`, input.sha]).then(() => true, () => false);
+      if (!isNext) {
+        return [422, { message: 'Update is not a fast forward' }];
+      }
+      await git(['update-ref', `refs/${name}`, input.sha]);
+      return [200, {}];
+    }
+  }
+  return undefined;
+}
+
+type RunGit = (args: string[], input?: string, index?: string) => Promise<string>;
+
+async function answerQuery(folder: string, { query, variables }: { query: string; variables: any }): Promise<Answer | undefined> {
+  const files = [...query.matchAll(/(\w+): object\(oid: "(\w+)"\)/g)];
+  if (files.length) {
+    const git = gitIn(join(folder, variables.owner, `${variables.repo}.git`));
+    const texts = files.map(async ([, name, sha]) => [name, { text: await git(['cat-file', 'blob', sha]) }]);
+    return [200, { data: { repository: Object.fromEntries(await Promise.all(texts)) } }];
+  }
+  if (!query.includes('createCommitOnBranch')) {
+    return undefined;
+  }
+  const { branch, expectedHeadOid, message, fileChanges } = variables.input;
+  const git = gitIn(join(folder, `${branch.repositoryNameWithOwner}.git`));
+  const ref = `refs/heads/${branch.branchName}`;
+  if ((await git(['rev-parse', ref])) !== expectedHeadOid) {
+    return [200, { data: null, errors: [{ type: 'STALE_DATA', message: `Expected branch to point to "${expectedHeadOid}".` }] }];
+  }
+  const added: Entry[] = [];
+  for (const { path, contents } of fileChanges.additions) {
+    added.push({ path, sha: await git(['hash-object', '-w', '--stdin'], Buffer.from(contents, 'base64').toString()) });
+  }
+  const sha = await commit(git, await writeTree(git, added, expectedHeadOid), [expectedHeadOid], message.headline);
+  await git(['update-ref', ref, sha]);
+  const url = `https://git.example.com/commit/${sha.slice(0, 7)}`;
+  return [200, { data: { createCommitOnBranch: { commit: { sha, url } } } }];
+}
+
+/** Makes a tree from files, on top of the ones that a commit has already. */
+async function writeTree(git: RunGit, files: Entry[], base?: string): Promise<string> {
+  const index = join(tmpdir(), `index-${randomUUID()}`);
+  try {
+    await git(base ? ['read-tree', base] : ['read-tree', '--empty'], '', index);
+    await git(['update-index', '--index-info'], files.map(({ path, sha }) => `100644 ${sha}\t${path}\n`).join(''), index);
+    return await git(['write-tree'], '', index);
+  } finally {
+    await rm(index, { force: true });
+  }
+}
+
+async function commit(git: RunGit, tree: string, parents: string[], message: string): Promise<string> {
+  return git(['commit-tree', tree, '-m', message, ...parents.flatMap(parent => ['-p', parent])]);
+}
+
+/** What is behind a sha never changes. Starting Git for the same one again would take most of the tests' time. */
+const known = new Map<string, Promise<string>>();
+
+function gitIn(repository: string): RunGit {
+  const person = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
+  const run: RunGit = (args, input = '', index) =>
+    new Promise((resolve, reject) => {
+      const env = { ...process.env, ...person, ...(index && { GIT_INDEX_FILE: index }) };
+      const child = execFile('git', args, { cwd: repository, env, maxBuffer: 100_000_000 }, (error, output) =>
+        error ? reject(error) : resolve(args[0] === 'cat-file' ? output : output.trim()),
+      );
+      child.stdin!.end(input);
+    });
+  return (args, input, index) => {
+    if (!['cat-file', 'hash-object', 'ls-tree'].includes(args[0])) {
+      return run(args, input, index);
+    }
+    const key = [repository, ...args, input].join('\0');
+    known.set(key, known.get(key) ?? run(args, input));
+    return known.get(key)!;
+  };
+}
