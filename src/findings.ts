@@ -15,8 +15,16 @@ export interface Finding {
   place?: Place;
 }
 
+/** Whether Copilot thinks that the changes solve an earlier comment, and why. */
+export interface Verdict {
+  isSolved: boolean;
+  reason: string;
+}
+
 export interface Answer {
   findings: Finding[];
+  /** By the numbers of the comments in the prompt. */
+  verdicts: Map<number, Verdict>;
   summary: string;
   /** False when a part can't be read, or when the answer broke off before the summary at its end. */
   isComplete: boolean;
@@ -25,12 +33,15 @@ export interface Answer {
 /** Reads the answer that the prompt asks for, and checks every finding against the changes. */
 export function readAnswer(answer: string, files: ChangedFile[]): Answer {
   const findings: Finding[] = [];
+  const verdicts = new Map<number, Verdict>();
   let summary = '';
   let isComplete = true;
   for (const object of readObjects(answer)) {
     const finding = object && readFinding(object, files);
     if (finding) {
       findings.push(finding);
+    } else if (typeof object?.isSolved === 'boolean' && typeof object.reason === 'string') {
+      verdicts.set(Number(object.about), { isSolved: object.isSolved, reason: object.reason });
     } else if (typeof object?.summary === 'string') {
       summary = object.summary;
     } else {
@@ -42,7 +53,7 @@ export function readAnswer(answer: string, files: ChangedFile[]): Answer {
   const fileOrder = ({ path }: Finding) => (names.includes(path) ? names.indexOf(path) : names.length);
   const lineOrder = ({ place }: Finding) => place?.line ?? Number.MAX_SAFE_INTEGER;
   findings.sort((a, b) => fileOrder(a) - fileOrder(b) || lineOrder(a) - lineOrder(b));
-  return { findings, summary, isComplete: isComplete && summary !== '' };
+  return { findings, verdicts, summary, isComplete: isComplete && summary !== '' };
 }
 
 /** Finds the JSON objects in a text, also when a model spreads them over several lines. A broken one is undefined. */

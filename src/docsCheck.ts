@@ -1,7 +1,8 @@
 import { messageOf, withProgress, type App } from './app.ts';
 import { askCopilot, pickModel, roomIn } from './copilot.ts';
-import { applyEdits, isDocsPage, readEdits, writeComment, type Pages } from './docsEdits.ts';
+import { isDocsPage, readEdits, writeComment, type Pages } from './docsEdits.ts';
 import { addToMenu, findMissing, findUnlisted, inspectDocs, isPage, titleOf } from './docsFolder.ts';
+import { applyEdits } from './edits.ts';
 import { readRepository, type RepositoryLocation } from './gitHub.ts';
 import { commitFiles, listDocs, readTexts, type NewFile } from './gitHubFiles.ts';
 import type { DocsCheck, DocsEdit, MessageFromDocsCheck, MessageToDocsCheck, PickedEdits } from './messages.ts';

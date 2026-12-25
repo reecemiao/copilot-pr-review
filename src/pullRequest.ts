@@ -20,6 +20,8 @@ export interface PullRequest {
   body: string | null;
   user: { login: string };
   state: 'open' | 'closed';
+  /** The branch that the changes go into. */
+  base: { ref: string };
   /** The branch with the changes, and its newest commit. The repository is missing when somebody has deleted the fork. */
   head: { ref: string; sha: string; repo: { owner: { login: string }; name: string } | null };
 }
@@ -27,6 +29,8 @@ export interface PullRequest {
 export interface ChangedFile {
   filename: string;
   status: string;
+  /** GitHub's name for the content of the file. */
+  sha: string;
   /** Missing for binary files, and for changes that GitHub finds too large to show. */
   patch?: string;
 }

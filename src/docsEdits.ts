@@ -1,6 +1,5 @@
 import { compareLines } from '../webview/compareLines.ts';
 import { fenceFor, readObjects } from './findings.ts';
-import type { NewFile } from './gitHubFiles.ts';
 import type { DocsEdit } from './messages.ts';
 
 /** The pages of the docs, by their paths. */
@@ -49,31 +48,6 @@ function placeEdit({ path, before, after, reason }: DocsEdit, pages: Pages): Doc
   const words = before.trim().split(/\s+/).map(word => word.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
   const found = [...(text ?? '').matchAll(new RegExp(words.join('\\s+'), 'g'))];
   return found.length === 1 ? { path, reason, before: found[0][0], after: after.trim() } : undefined;
-}
-
-/** Makes the new versions of the pages. */
-export function applyEdits(edits: DocsEdit[], pages: Pages): NewFile[] {
-  return [...new Set(edits.map(({ path }) => path))].map(path => {
-    const text = pages.get(path) ?? '';
-    const lineBreak = /\r?\n/.exec(text)?.[0] ?? '\n';
-    const changes = edits
-      .filter(edit => edit.path === path)
-      .map(({ before, after }) => ({ start: text.indexOf(before), end: text.indexOf(before) + before.length, after }))
-      .sort((a, b) => a.start - b.start);
-    let content = '';
-    let position = 0;
-    for (const { start, end, after } of changes) {
-      if (start < 0) {
-        throw new Error(`${path} has changed, so this edit doesn’t fit anymore. Check the docs again.`);
-      }
-      if (start < position) {
-        throw new Error(`Two of the selected edits change the same passage in ${path}. Select only one of them.`);
-      }
-      content += text.slice(position, start) + after.replace(/\r?\n/g, lineBreak);
-      position = end;
-    }
-    return { path, content: content + text.slice(position) };
-  });
 }
 
 /** Writes a comment about edits for the author of the pull request. */

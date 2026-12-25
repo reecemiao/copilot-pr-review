@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findCode, parsePatch, undoPatch } from '../../src/diff.ts';
+import { findCode, findNewHunks, parsePatch, undoPatch } from '../../src/diff.ts';
 
 // The first character of each line says what happened to it, like in git: added, removed or unchanged.
 const changes = [
@@ -93,4 +93,56 @@ test('leads back to the old version of a file', () => {
 test('leads back to nothing for a new file, and to everything for a removed one', () => {
   assert.equal(undoPatch('a\nb\n', parsePatch('@@ -0,0 +1,2 @@\n+a\n+b')), '');
   assert.equal(undoPatch('', parsePatch('@@ -1,2 +0,0 @@\n-a\n-b')), 'a\nb\n');
+});
+
+/** Shows what is new since an earlier version. The first two lines of a hunk are enough to tell which numbers it has. */
+function showNew(earlier: { text: string; patch: string }, now: { text: string; patch: string }): string[] {
+  return findNewHunks(earlier, now).map(({ lines }) =>
+    lines.map(({ oldLine, newLine, text }) => `${newLine ?? oldLine}${!oldLine ? '+' : !newLine ? '-' : ' '}${text}`).join('|'),
+  );
+}
+
+test('finds what is new since an earlier version', () => {
+  const earlier = { text: 'a\nb1\nc\n', patch: '@@ -1,3 +1,3 @@\n a\n-b\n+b1\n c' };
+  const now = { text: 'a\nb1\nc\nd\n', patch: '@@ -1,3 +1,4 @@\n a\n-b\n+b1\n c\n+d' };
+  assert.deepEqual(showNew(earlier, now), ['1 a|2 b1|3 c|4+d|5 '], 'the old change is part of the code by now');
+  assert.deepEqual(showNew(now, now), []);
+});
+
+test('also finds what has been taken back', () => {
+  const earlier = { text: 'a\ndebug();\nb\n', patch: '@@ -1,2 +1,3 @@\n a\n+debug();\n b' };
+  assert.deepEqual(showNew(earlier, { text: 'a\nb\n', patch: '' }), ['1 a|2-debug();|2 b|3 ']);
+  const changed = { text: 'a\nB\n', patch: '@@ -1,2 +1,2 @@\n a\n-b\n+B' };
+  assert.deepEqual(showNew(earlier, changed), ['1 a|2-debug();|3-b|2+B|3 ']);
+});
+
+test('leaves out what came from the main branch', () => {
+  const earlier = { text: 'top\n\na\nold\nmine\n', patch: '@@ -2,3 +2,4 @@\n \n a\n old\n+mine' };
+  // The main branch has a new first line, and "old" is gone there.
+  const merged = { text: 'new\ntop\n\na\nmine\n', patch: '@@ -3,2 +3,3 @@\n \n a\n+mine' };
+  assert.deepEqual(showNew(earlier, merged), []);
+  // This time, the pull request itself has removed "old", and added a line.
+  const both = { text: 'new\ntop\n\na\nmine\nmore\n', patch: '@@ -3,3 +3,4 @@\n \n a\n-old\n+mine\n+more' };
+  assert.deepEqual(showNew(earlier, both), ['1 new|2 top|3 |4 a|4-old|5 mine|6+more|7 ']);
+});
+
+test('counts a line that is removed in several places', () => {
+  const text = (...lines: string[]) => `${lines.join('\n')}\n`;
+  const earlier = { text: text('x', 'a', 'x', 'b'), patch: '@@ -1,5 +1,4 @@\n-x\n x\n a\n x\n b' };
+  const now = { text: text('a', 'b'), patch: '@@ -1,5 +1,2 @@\n-x\n-x\n a\n-x\n b' };
+  assert.deepEqual(showNew(earlier, now), ['1-x|1 a|3-x|2 b|3 ']);
+  // Here, the main branch has removed one of them, too.
+  const less = { text: text('a', 'b'), patch: '@@ -1,4 +1,2 @@\n-x\n-x\n a\n b' };
+  assert.deepEqual(showNew(earlier, less), ['1-x|1 a|2 b|3 ']);
+});
+
+test('shows only a few lines around what is new', () => {
+  const lines = Array.from({ length: 100 }, (_, index) => `line ${index + 1}`);
+  const now = lines.with(29, 'new 30').with(69, 'new 70');
+  const patch = '@@ -30,1 +30,1 @@\n-line 30\n+new 30\n@@ -70,1 +70,1 @@\n-line 70\n+new 70';
+  const hunks = findNewHunks({ text: lines.join('\n'), patch: '' }, { text: now.join('\n'), patch });
+  assert.deepEqual(hunks.map(({ lines }) => [lines.length, lines[0].newLine, lines.at(-1)!.newLine]), [[22, 20, 40], [22, 60, 80]]);
+  // Close together, they are one block.
+  const near = findNewHunks({ text: lines.join('\n'), patch: '' }, { text: lines.with(29, 'x').with(45, 'y').join('\n'), patch: '@@ -30,1 +30,1 @@\n-line 30\n+x\n@@ -46,1 +46,1 @@\n-line 46\n+y' });
+  assert.deepEqual(near.map(({ lines }) => [lines.length, lines[0].newLine, lines.at(-1)!.newLine]), [[39, 20, 56]]);
 });

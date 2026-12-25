@@ -1,8 +1,8 @@
 {
   "name": "copilot-pr-review",
   "displayName": "Copilot PR Review",
-  "description": "Pull requests and docs with GitHub Copilot: it drafts texts, finds problems and proposes edits for the docs. You pick, edit and post.",
-  "version": "0.5.0",
+  "description": "Pull requests and docs with GitHub Copilot: it drafts texts and fixes, finds problems and proposes edits for the docs. You pick, edit and post.",
+  "version": "0.6.0",
   "publisher": "reecemiao",
   "private": true,
   "repository": {
@@ -38,10 +38,21 @@
         "icon": "$(git-pull-request-create)"
       },
       {
+        "command": "copilotPrReview.answerComments",
+        "title": "Answer the Comments on a Pull Request",
+        "category": "Copilot PR Review"
+      },
+      {
         "command": "copilotPrReview.checkDocs",
         "title": "Check the Docs of a Pull Request",
         "category": "Copilot PR Review",
         "icon": "$(book)"
+      },
+      {
+        "command": "copilotPrReview.mergePullRequest",
+        "title": "Merge a Pull Request",
+        "category": "Copilot PR Review",
+        "icon": "$(git-merge)"
       },
       {
         "command": "copilotPrReview.openDocsWebsite",
@@ -116,7 +127,16 @@
         {
           "command": "copilotPrReview.checkDocs",
           "when": "view == copilotPrReview.pullRequests && viewItem == pullRequest",
-          "group": "inline"
+          "group": "inline@1"
+        },
+        {
+          "command": "copilotPrReview.mergePullRequest",
+          "when": "view == copilotPrReview.pullRequests && viewItem == pullRequest",
+          "group": "inline@2"
+        },
+        {
+          "command": "copilotPrReview.reviewPullRequest",
+          "when": "view == copilotPrReview.pullRequests && viewItem == pullRequest"
         }
       ]
     }
