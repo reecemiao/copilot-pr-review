@@ -16,6 +16,7 @@ for (const choice of places) {
     show();
   };
 }
+byId('write').onclick = () => tellExtension<MessageFromDocsWebsite>({ type: 'writeFirstDocs' });
 byId('add').onclick = () => start({ type: 'addFiles' }, 'Adding…');
 byId('add-to-menu').onclick = () => start({ type: 'addToMenu' }, 'Adding…');
 byId('publish').onclick = () => {
@@ -54,6 +55,7 @@ function show(): void {
   byId('missing').replaceChildren(
     ...missing.flatMap(({ path, purpose }) => [element('dt', {}, path), element('dd', { className: 'hint' }, purpose)]),
   );
+  byId('first-docs').hidden = !canAdd || files.some(path => /\.(md|mdx|rst|adoc)$/i.test(path));
   byId('unlisted').hidden = place !== 'folder' || notInMenu.length === 0;
   byId('not-in-menu').replaceChildren(...notInMenu.map(path => element('li', {}, path)));
 

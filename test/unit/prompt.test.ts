@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildDocsPrompt, buildDraftPrompt, buildReviewPrompt, fitPrompt, readDraft, shorten } from '../../src/prompt.ts';
+import {
+  buildDocsPrompt,
+  buildDraftPrompt,
+  buildFirstDocsPrompt,
+  buildReviewPrompt,
+  fitPrompt,
+  readDraft,
+  readFirstDocs,
+  shorten,
+} from '../../src/prompt.ts';
 import type { ChangedFile, PullRequest } from '../../src/pullRequest.ts';
 
 const pullRequest: PullRequest = {
@@ -164,4 +173,35 @@ test('says so when there is nothing to compare', () => {
   const pages = new Map([['README.md', '# Shop']]);
   assert.throws(() => buildDocsPrompt(pullRequest, [{ filename: 'logo.png', status: 'added' }], pages, 100_000), /can’t compare/);
   assert.throws(() => buildDocsPrompt(pullRequest, [file('a.ts', 1)], new Map([['README.md', 'x'.repeat(9_000)]]), 5_000), /can’t compare/);
+});
+
+test('gives Copilot the code for the first docs', () => {
+  const files = [{ path: 'README.md', text: '# Shop' }, { path: 'src/app.ts', text: 'start();' }];
+  const { prompt, unseen } = buildFirstDocsPrompt('octo/shop', ['README.md', 'logo.png', 'src/app.ts'], files, 10_000);
+  assert.ok(prompt.includes('# Repository\nocto/shop\n\n# All files\nREADME.md\nlogo.png\nsrc/app.ts\n'));
+  assert.ok(prompt.includes('<file path="README.md">\n# Shop\n</file>\n\n<file path="src/app.ts">\nstart();\n</file>'));
+  assert.deepEqual(unseen, []);
+  const long = [...files, ...['b', 'c'].map(name => ({ path: `src/${name}.ts`, text: 'x'.repeat(9_000) }))];
+  assert.deepEqual(buildFirstDocsPrompt('octo/shop', ['README.md'], long, 2_000).unseen, ['src/c.ts']);
+});
+
+test('takes the first docs out of Copilot’s answer', () => {
+  const page = (name: string, text: string) => `<page file="docs/${name}.md">\n${text}\n</page>`;
+  const [readme, setup, architecture] = [page('README', '# Shop'), page('setup', '# Set up\n\n```sh\nnpm test\n```'), page('architecture', '# Architecture')];
+  const whole = {
+    pages: [
+      { path: 'docs/README.md', text: '# Shop\n' },
+      { path: 'docs/setup.md', text: '# Set up\n\n```sh\nnpm test\n```\n' },
+      { path: 'docs/architecture.md', text: '# Architecture\n' },
+    ],
+    problems: [],
+  };
+  assert.deepEqual(readFirstDocs(`Here they are:\n\n${architecture}\n${readme}\n\n${setup}`), whole);
+  assert.deepEqual(readFirstDocs([readme, setup, page('architecture', '```markdown\n# Architecture\n```')].join('\n')), whole);
+
+  const cut = readFirstDocs(`${readme}\n<page file="docs/setup.md">\n# Set up\n\nYou ne`);
+  assert.deepEqual(cut.pages.at(-1), { path: 'docs/setup.md', text: '# Set up\n\nYou ne\n' });
+  assert.deepEqual(cut.problems, ['Copilot didn’t finish docs/setup.md.', 'Copilot left out docs/architecture.md.']);
+  assert.deepEqual(readFirstDocs('I can’t do that.').pages, []);
+  assert.deepEqual(readFirstDocs(page('../src/app', 'attack')).pages, [], 'there is no other page than these three');
 });

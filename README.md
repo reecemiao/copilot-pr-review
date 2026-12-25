@@ -1,12 +1,12 @@
 # copilot-pr-review
 VS Code extension for the whole pull request lifecycle: open, review, update and merge with help from GitHub Copilot, and keep the docs on GitHub Pages up to date.
 
-**So far, it opens and reviews pull requests, compares them with the docs, and turns the docs into a website.** Copilot writes the first version and looks for problems, and you decide what gets posted, committed or published. The website should work without GitHub Actions, but that still needs a test on your GitHub: [does GitHub Pages publish while GitHub Actions is off?](pages-test/README.md)
+**So far, it opens and reviews pull requests, compares them with the docs, writes the first docs, and turns docs into a website.** Copilot writes the first version and looks for problems, and you decide what gets posted, committed or published. The website should work without GitHub Actions, but that still needs a test on your GitHub: [does GitHub Pages publish while GitHub Actions is off?](pages-test/README.md)
 
 ## Install it
 
 1. With Node.js 24.5 or later, run `npm install` and then `npm run package`.
-2. In the Extensions view of VS Code, open the **…** menu, choose **Install from VSIX…** and pick `copilot-pr-review-0.4.0.vsix`.
+2. In the Extensions view of VS Code, open the **…** menu, choose **Install from VSIX…** and pick `copilot-pr-review-0.5.0.vsix`.
 3. Sign in to Copilot in VS Code. Everything that Copilot writes for you uses some of your allowance.
 4. If your pull requests aren’t on github.com, add your GitHub address to the setting `github-enterprise.uris`, such as `https://octocat.ghe.com`. Before VS Code had that setting, it was `github-enterprise.uri`.
 
@@ -57,6 +57,20 @@ Good to know:
 - In a very large `docs` folder, Copilot sees the pages that have the most to do with the changes. The tab tells you what it didn’t see.
 - If the repository has a docs website from this extension, the check also tells you what is missing there, and new pages get a link in its menu.
 
+## Write the first docs
+
+For a repository without docs, Copilot can read the code and write three pages: an overview, a setup guide, and the architecture with a chart.
+
+1. Open the repository in VS Code, and run **Copilot PR Review: Write the First Docs** from the Command Palette. If you want a website for the docs as well, click the globe above the list instead, and then **Let Copilot write the pages**.
+2. Pick a Copilot model. A tab shows the pages the way they will look. **Edit text** lets you change them, and the checkmark decides whether a page is part of the pull request.
+3. Choose a title and a name for the new branch, and click **Open pull request**. There, your team can review the pages like any other change.
+
+Good to know:
+
+- Copilot can be wrong, so read the pages first. It marks what the code doesn’t tell with TODO.
+- Copilot sees the code that is on the default branch on GitHub. Of a large repository, it sees the names of the files, and the start of the most important ones. The tab tells you how much that was.
+- Nothing changes in the folder on your computer.
+
 ## Make a website from the docs
 
 1. Open the repository in VS Code. Click the globe above the list, or run **Copilot PR Review: Set Up or Publish the Docs Website** from the Command Palette.
@@ -76,7 +90,7 @@ Good to know:
 
 ## What it sends and where
 
-- **To Copilot:** when you start a review, the title, the description and the changes of that pull request. When you click **Write with Copilot**, your commit messages, the changes and the template. When you check the docs, the pull request and pages of the docs.
+- **To Copilot:** when you start a review, the title, the description and the changes of that pull request. When you click **Write with Copilot**, your commit messages, the changes and the template. When you check the docs, the pull request and pages of the docs. When it writes the first docs, the names of all files and much of the code, but never files such as `.env`.
 - **To GitHub:** only what you send with **Post review**, **Open pull request**, **Commit to the pull request**, **Send as a comment** or **Publish docs**. The sign-in would allow more, because GitHub has no narrower permission for private repositories.
 
 ## When something goes wrong
@@ -91,6 +105,7 @@ Good to know:
 | GitHub answered 422: … | GitHub turned down what you wanted to post, and the rest of the message says why. Everything you wrote is still in the tab. |
 | Git can’t push … | The rest of the message is Git’s reason. Often, somebody else pushed to the same branch, and you have to pull first. |
 | GitHub answered: Expected branch to point to … | Somebody has pushed to the pull request since you checked its docs. Check them again. |
+| GitHub answered 422: Reference already exists | There is a branch with that name already. Choose another name for the new one. |
 | Your account can’t change … | You need permission to push to that repository. |
 | Git ignores …, so the website would never get it. | A rule in your `.gitignore` covers this file. If the rule is `site/`, for example, `/site/` leaves `docs/site` alone. |
 | GitHub hasn’t published it yet. | The first time can take ten minutes. If it stays like this, GitHub Actions may be off, and [this test](pages-test/README.md) shows whether GitHub Pages can work without it. |

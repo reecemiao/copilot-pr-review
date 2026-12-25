@@ -14,7 +14,7 @@ const docs = {
   'docs/images/flow.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>',
   'docs/meetings/budget.md': '# Budget\n\nSecret.\n',
 };
-const scripts = ['licenses.txt', 'marked.js', 'mermaid.js', 'version.txt', 'viewer.css', 'viewer.js'].map(name => `site/${name}`);
+const scripts = ['licenses.txt', 'markdown.js', 'marked.js', 'mermaid.js', 'version.txt', 'viewer.css', 'viewer.js'].map(name => `site/${name}`);
 const shop = '/repos/octo/shop';
 const since = {
   file: 'docs/exports.md',
@@ -24,6 +24,13 @@ const since = {
 };
 const newPage = { file: 'docs/guide/columns.md', new: '# Columns\n\nOne for each field.\n', reason: 'The columns are new.' };
 const summary = { summary: 'The exports have a new option.' };
+const firstPage = (name: string, text: string) => `<page file="docs/${name}.md">\n${text}\n</page>`;
+const chart = '```mermaid\nflowchart LR\n  A["Routes"] --> B["Export"]\n```';
+const firstDocs = [
+  firstPage('README', '# Shop\n\nIt sells things. See [Set up](setup.md).'),
+  firstPage('setup', '# Set up\n\nTODO: Which version of Node.js?\n\n    npm install'),
+  firstPage('architecture', `# Architecture\n\n${chart}\n\n> [!NOTE]\n> There is no cache.`),
+].join('\n\n');
 const lines = (...objects: object[]) => objects.map(object => JSON.stringify(object)).join('\n');
 
 export const docsTests: Record<string, (copilot: FakeCopilot) => Promise<void>> = {
@@ -372,6 +379,126 @@ export const docsTests: Record<string, (copilot: FakeCopilot) => Promise<void>> 
     assert.equal(hasTab(), false);
   },
 
+  'writes the first docs, and opens them as a pull request': async copilot => {
+    await openSetup();
+    await writeFirst(copilot, firstDocs, () => page('#write', 'click'));
+    assert.match(copilot.requests[0].prompt, /# Repository\nocto\/shop\n\n# All files\nexport\.ts\n[^]*<file path="export\.ts">\nstart\(\);/);
+    assert.deepEqual(await page('header strong'), ['docs/README.md', 'docs/setup.md', 'docs/architecture.md']);
+    assert.match((await page('#summary'))[0], /It marked one gap with TODO\.$/);
+    assert.deepEqual(await page('.warning, #count'), ['3 pages']);
+    assert.deepEqual(gitHub.requests.filter(({ request }) => /^(POST|PATCH) \/repos/.test(request)), [], 'nothing happens yet');
+
+    assert.deepEqual(await page('#has-website:checked'), ['on']);
+    await page('#open', 'click');
+    await until(async () => (await page('#result'))[0] === 'octo/shop#8 is open. Look at it on GitHub');
+    const files = ['.nojekyll', 'README.md', 'SUMMARY.md', 'architecture.md', 'index.html', 'setup.md', ...scripts];
+    assert.deepEqual(await filesOf('first-docs'), [...files.map(path => `docs/${path}`), 'export.ts']);
+    assert.equal(await git('octo/shop.git', 'rev-parse', 'first-docs^'), start.main);
+    assert.equal(await git('octo/shop.git', 'rev-parse', 'main'), start.main);
+    const show = (path: string) => git('octo/shop.git', 'show', `first-docs:docs/${path}`);
+    assert.equal(await show('README.md'), '# Shop\n\nIt sells things. See [Set up](setup.md).');
+    assert.match(await show('SUMMARY.md'), /-->\n\n- \[Shop\]\(README\.md\)\n- \[Set up\]\(setup\.md\)\n- \[Architecture\]\(architecture\.md\)$/);
+
+    const [{ body, ...rest }] = posts(`${shop}/pulls`);
+    assert.deepEqual(rest, { title: 'Add the first docs', head: 'first-docs', base: 'main', draft: false });
+    assert.match(body as string, new RegExp(`from the code at ${start.main.slice(0, 7)}, so please check[^]*docs/site are for a website`));
+    assert.deepEqual(await page('#open'), [], 'nobody can open it twice');
+    assert.equal(await git('shop', 'status', '--porcelain'), '', 'the folder on this computer stays as it is');
+  },
+
+  'shows the first docs the way they will look': async copilot => {
+    const attack = '<img src="none" onerror="document.body.textContent = 1"><script>document.body.textContent = 1</script>';
+    await openFirst(copilot, firstDocs.replace('It sells things.', `It sells things.${attack}`));
+    await until(async () => (await page('.preview figure svg')).length === 1);
+    assert.deepEqual(await page('.preview h1'), ['Shop', 'Set up', 'Architecture']);
+    assert.deepEqual(await page('.preview .alert strong'), ['Note']);
+    await page('article:nth-of-type(3) .link', 'click');
+    await page('article:nth-of-type(3) textarea', 'type', '# How it works\n\n```mermaid\nflowchart LR\n  A[Broken\n```\n');
+    await page('article:nth-of-type(3) .link', 'click');
+    await until(async () => (await page('.preview figcaption')).length === 1);
+    assert.match((await page('.preview figcaption'))[0], /^This chart can’t be shown\. Error at line 2/);
+    assert.deepEqual(await page('.preview h1'), ['Shop', 'Set up', 'How it works']);
+  },
+
+  'opens only what the person picked of the first docs': async copilot => {
+    await openFirst(copilot);
+    assert.deepEqual(await page('#has-website:checked'), [], 'nobody has asked for a website here');
+    assert.doesNotMatch((await page('#description'))[0], /website/);
+    await page('article:nth-of-type(1) > input', 'click');
+    await page('article:nth-of-type(3) > input', 'click');
+    assert.deepEqual(await page('#count'), ['1 page']);
+    await page('article:nth-of-type(2) .link', 'click');
+    await page('article:nth-of-type(2) textarea', 'type', '# Set up\n\nUse Node.js 24.\n');
+    await page('#title', 'type', 'Explain the setup');
+    await page('#branch', 'type', ' ');
+    await page('#open', 'click');
+    assert.deepEqual(await page('#result'), ['The pull request needs a title and a branch.']);
+    await page('#branch', 'type', 'docs/set-up');
+    await page('#open', 'click');
+    await until(async () => (await page('#result'))[0].startsWith('octo/shop#8 is open.'));
+    assert.deepEqual(await filesOf('docs/set-up'), ['docs/setup.md', 'export.ts']);
+    assert.equal(await git('octo/shop.git', 'show', 'docs/set-up:docs/setup.md'), '# Set up\n\nUse Node.js 24.');
+    assert.equal(await git('octo/shop.git', 'log', '-1', '--format=%s', 'docs/set-up'), 'Explain the setup');
+    assert.deepEqual(posts(`${shop}/pulls`).map(({ title, head }) => [title, head]), [['Explain the setup', 'docs/set-up']]);
+  },
+
+  'leaves no branch behind when the first docs can’t be opened': async copilot => {
+    const accepted = gitHub.answers[`${shop}/pulls`];
+    gitHub.answers[`${shop}/pulls`] = [422, { message: 'Validation Failed', errors: [{ message: 'Not today' }] }];
+    await openFirst(copilot);
+    await page('#open', 'click');
+    await until(async () => (await page('#result'))[0] === 'GitHub answered 422: Validation Failed: Not today');
+    assert.equal(await git('octo/shop.git', 'branch', '--list', 'first-docs'), '');
+    gitHub.answers[`${shop}/pulls`] = accepted;
+    await page('#open', 'click');
+    await until(async () => (await page('#result'))[0].startsWith('octo/shop#8 is open.'));
+  },
+
+  'touches no other branch with the same name': async copilot => {
+    await openFirst(copilot);
+    await git('octo/shop.git', 'update-ref', 'refs/heads/first-docs', start.main);
+    await page('#open', 'click');
+    await until(async () => (await page('#result'))[0] === 'GitHub answered 422: Reference already exists');
+    assert.equal(await git('octo/shop.git', 'rev-parse', 'first-docs'), start.main);
+    assert.deepEqual(posts(`${shop}/pulls`), []);
+  },
+
+  'opens the first docs from a fork in the original': async copilot => {
+    await openFirst(copilot, firstDocs, async () => {
+      await git('.', 'clone', '-q', '--bare', 'octo/shop.git', 'rin/shop.git');
+      await git('shop', 'remote', 'set-url', 'origin', `${gitHub.address}/rin/shop.git`);
+    });
+    assert.deepEqual(await page('h1 + .hint'), ['octo/shop']);
+    await page('#open', 'click');
+    await until(async () => (await page('#result'))[0].startsWith('octo/shop#8 is open.'));
+    assert.equal(posts(`${shop}/pulls`)[0].head, 'rin:first-docs');
+    assert.equal((await git('rin/shop.git', 'ls-tree', '--name-only', 'first-docs:docs')).split('\n').length, 3);
+    assert.equal(await git('octo/shop.git', 'branch', '--list', 'first-docs'), '');
+  },
+
+  'says what is missing in the first docs': async copilot => {
+    await openFirst(copilot, firstDocs.slice(0, firstDocs.indexOf('npm install')));
+    assert.deepEqual(await page('.warning'), ['Copilot didn’t finish docs/setup.md.', 'Copilot left out docs/architecture.md.']);
+    assert.deepEqual(await page('header strong'), ['docs/README.md', 'docs/setup.md']);
+  },
+
+  'says how much of the code Copilot saw': async copilot => {
+    await putOnMain({ 'src/long.ts': 'x'.repeat(600_000) });
+    await writeFirst(copilot, firstDocs, () => startFirst(copilot));
+    assert.deepEqual(await page('.warning'), ['Of long files, Copilot saw only the start.']);
+    await putOnMain(Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`src/${index}.ts`, 'code();\n'])));
+    await writeFirst(copilot, firstDocs, () => startFirst(copilot));
+    assert.deepEqual(await page('.warning'), ['Copilot saw only 250 of the 301 files with code, and of long files only the start.']);
+  },
+
+  'writes no first docs where there are some already': async copilot => {
+    await putOnMain(docs);
+    await startFirst(copilot);
+    assert.match(person.errors[0], /^octo\/shop has docs already\./);
+    assert.deepEqual(copilot.requests, []);
+    assert.equal(hasTab(), false);
+  },
+
   'checks the docs of a pull request from the list': async copilot => {
     await prepareCheck(copilot, lines(summary), docs);
     const [group] = (await list.items.getChildren())!;
@@ -425,6 +552,25 @@ async function publishTwoPages(): Promise<void> {
 
 async function filesOf(name: string): Promise<string[]> {
   return (await git('octo/shop.git', 'ls-tree', '-r', '--name-only', name)).split('\n');
+}
+
+/** Asks for the first docs, and waits until the tab shows them. */
+async function writeFirst(copilot: FakeCopilot, answer: string, start: () => Promise<unknown>): Promise<void> {
+  copilot.answer = async report => report(answer);
+  await start();
+  await until(async () => (await page('.preview')).length > 0);
+}
+
+async function openFirst(copilot: FakeCopilot, answer = firstDocs, change?: () => Promise<void>): Promise<void> {
+  await putOnMain({});
+  await change?.();
+  await writeFirst(copilot, answer, () => startFirst(copilot, answer));
+}
+
+async function startFirst(copilot: FakeCopilot, answer = firstDocs): Promise<void> {
+  copilot.answer = async report => report(answer);
+  await refreshGit();
+  await vscode.commands.executeCommand('copilotPrReview.writeFirstDocs');
 }
 
 const readOrNothing = (path: string) => readFile(path, 'utf8').catch(() => undefined);

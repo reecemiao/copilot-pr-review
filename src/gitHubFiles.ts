@@ -5,6 +5,8 @@ import { get, GitHubError, query, repositoryUrl, send, type RepositoryLocation }
 export interface RemoteFile {
   path: string;
   sha: string;
+  /** In bytes. */
+  size: number;
 }
 
 /** A file that isn't on GitHub yet. */
@@ -19,7 +21,7 @@ export async function findCommit(
   accessToken: string,
   branch: string,
 ): Promise<string | undefined> {
-  const url = `${repositoryUrl(location)}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`;
+  const url = `${repositoryUrl(location)}/git/ref/heads/${inUrl(branch)}`;
   try {
     return (await get<{ object: { sha: string } }>(url, accessToken)).object.sha;
   } catch (error) {
@@ -66,21 +68,21 @@ async function readTree(
 }
 
 function onlyFiles(entries: TreeEntry[]): RemoteFile[] {
-  return entries.filter(({ type }) => type === 'blob').map(({ path, sha }) => ({ path, sha }));
+  return entries.filter(({ type }) => type === 'blob').map(({ path, sha, size }) => ({ path, sha, size }));
 }
 
 /** Reads the text of many files at once. */
 export async function readTexts(
   { origin, owner, repo }: RepositoryLocation,
   accessToken: string,
-  files: RemoteFile[],
+  files: { sha: string }[],
   signal?: AbortSignal,
 ): Promise<string[]> {
   const batchSize = 100;
   const batches = Array.from({ length: Math.ceil(files.length / batchSize) }, (_, index) =>
     files.slice(index * batchSize, (index + 1) * batchSize),
   );
-  const read = async (batch: RemoteFile[]) => {
+  const read = async (batch: { sha: string }[]) => {
     const fields = batch.map(({ sha }, index) => `f${index}: object(oid: "${sha}") { ... on Blob { text } }`);
     const text = `query ($owner: String!, $repo: String!) {
       repository(owner: $owner, name: $repo) { ${fields.join('\n')} }
@@ -95,6 +97,19 @@ export async function readTexts(
     return batch.map((_, index) => repository[`f${index}`]?.text ?? '');
   };
   return (await Promise.all(batches.map(read))).flat();
+}
+
+export async function createBranch(
+  location: RepositoryLocation,
+  accessToken: string,
+  branch: string,
+  commit: string,
+): Promise<void> {
+  await post(location, accessToken, 'refs', { ref: `refs/heads/${branch}`, sha: commit });
+}
+
+export async function deleteBranch(location: RepositoryLocation, accessToken: string, branch: string): Promise<void> {
+  await send(`${repositoryUrl(location)}/git/refs/heads/${inUrl(branch)}`, accessToken, { method: 'DELETE' });
 }
 
 /** Adds a commit to a branch, which has to be at the parent. Returns the new commit, and the page where GitHub shows it. */
@@ -134,31 +149,46 @@ export async function replaceFiles(
   accessToken: string,
   branch: string,
   message: string,
-  files: (RemoteFile | NewFile)[],
+  files: (Omit<RemoteFile, 'size'> | NewFile)[],
 ): Promise<boolean> {
   const url = `${repositoryUrl(location)}/git`;
-  const post = async (what: string, content: object): Promise<string> => {
-    const response = await send(`${url}/${what}`, accessToken, { method: 'POST', body: JSON.stringify(content) }).catch(error => {
-      // GitHub says "Not Found" to people who may read a repository, but not change it.
-      throw error.status === 404 ? new GitHubError(`Your account can’t change ${location.owner}/${location.repo}.`, 404) : error;
-    });
-    return ((await response.json()) as { sha: string }).sha;
-  };
+  const add = (what: string, content: object) => post(location, accessToken, what, content);
   const parent = await findCommit(location, accessToken, branch);
   const entries = files.map(async file => {
-    const sha = 'sha' in file ? file.sha : await post('blobs', { content: file.content, encoding: 'utf-8' });
+    const sha = 'sha' in file ? file.sha : await add('blobs', { content: file.content, encoding: 'utf-8' });
     return { path: file.path, mode: '100644', type: 'blob', sha };
   });
-  const tree = await post('trees', { tree: await Promise.all(entries) });
+  const tree = await add('trees', { tree: await Promise.all(entries) });
   if (parent && (await get<{ tree: { sha: string } }>(`${url}/commits/${parent}`, accessToken)).tree.sha === tree) {
     return false;
   }
-  const sha = await post('commits', { message, tree, parents: parent ? [parent] : [] });
+  const sha = await add('commits', { message, tree, parents: parent ? [parent] : [] });
   if (parent) {
     // Without "force", GitHub turns this down if somebody else has just published.
     await send(`${url}/refs/heads/${branch}`, accessToken, { method: 'PATCH', body: JSON.stringify({ sha }) });
   } else {
-    await post('refs', { ref: `refs/heads/${branch}`, sha });
+    await createBranch(location, accessToken, branch, sha);
   }
   return true;
+}
+
+/** Adds something to a repository, and returns its sha. */
+async function post(
+  location: RepositoryLocation,
+  accessToken: string,
+  what: string,
+  content: object,
+): Promise<string> {
+  const { owner, repo } = location;
+  const url = `${repositoryUrl(location)}/git/${what}`;
+  const response = await send(url, accessToken, { method: 'POST', body: JSON.stringify(content) }).catch(error => {
+    // GitHub says "Not Found" to people who may read a repository, but not change it.
+    throw error.status === 404 ? new GitHubError(`Your account can’t change ${owner}/${repo}.`, 404) : error;
+  });
+  return ((await response.json()) as { sha: string }).sha;
+}
+
+/** The slashes in the name of a branch stay the way they are. */
+function inUrl(branch: string): string {
+  return branch.split('/').map(encodeURIComponent).join('/');
 }

@@ -272,6 +272,22 @@ button:disabled, textarea:disabled, input[type='text']:disabled { opacity: 0.6; 
 #on-branch .hint { margin: 8px 0 16px; }
 article > .hint { margin-top: 4px; }
 
+/* The first docs: what the pages will look like */
+.preview { padding: 4px 20px 16px; overflow-x: auto; border: 1px solid var(--border); overflow-wrap: anywhere; }
+.preview h1 { margin: 16px 0 8px; font-size: 1.6em; }
+.preview h2 { margin: 24px 0 8px; font-family: inherit; font-size: 1.3em; }
+.preview h3 { margin: 20px 0 8px; font-size: 1.1em; }
+.preview p, .preview ul, .preview ol, .preview pre, .preview table, .preview blockquote { margin: 0 0 12px; white-space: normal; }
+.preview pre { padding: 8px 1.5ch; background: var(--vscode-textCodeBlock-background); white-space: pre; }
+.preview table { border-collapse: collapse; }
+.preview th, .preview td { padding: 4px 10px; border: 1px solid var(--border); }
+.preview blockquote { padding: 0 12px; border-left: 4px solid var(--border); }
+.preview figure { margin: 0 0 12px; border: 0; }
+.preview figcaption { border: 0; }
+.preview svg { max-width: 100%; height: auto; }
+#website { margin: 12px 0 0; }
+aside label[for] { display: block; margin-top: 12px; }
+
 /* The docs website */
 section { margin-top: 28px; }
 section h2 { margin: 0 0 8px; font-family: inherit; font-size: 1.15em; }
@@ -285,6 +301,7 @@ dd { margin: 0 0 10px; }
 #add, #publish { width: 100%; margin-top: 20px; }
 #settings-url { display: inline-block; margin-top: 8px; }
 #action-hint { margin-top: 8px; }
+#write { width: 100%; margin: 20px 0 8px; }
 
 aside h3 { margin: 20px 0 0; }
 #selected { margin: 0; padding: 0; list-style: none; }

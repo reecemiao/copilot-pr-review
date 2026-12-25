@@ -1,11 +1,6 @@
 // Turns the Markdown files of this website into pages, in the reader's browser. So there is nothing to build: what gets
 // published is what people see. The address of a page is the website's own, then "?" and the path of the file.
-import { marked } from './marked.js';
-
-declare const mermaid: {
-  initialize: (settings: object) => void;
-  render: (id: string, source: string) => Promise<{ svg: string }>;
-};
+import { element, messageOf, parse, showCharts, takeOutCharts, type Chart } from './markdown.ts';
 
 /** A part of a page, from one heading to the next. */
 interface Section {
@@ -32,9 +27,8 @@ const article = element('article', {});
 const results = element('section', { ariaLabel: 'Search results', hidden: true });
 /** The pages in the menu. Like everywhere here, their paths look the way they do in an address. */
 let pages: string[] = [];
-let charts: { figure: HTMLElement; code: string }[] = [];
+let charts: Chart[] = [];
 let sections: Promise<Section[]> | undefined;
-let mermaidLoaded: Promise<unknown> | undefined;
 
 setTheme(readTheme() ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 document.body.replaceChildren(
@@ -51,7 +45,7 @@ themeButton.onclick = () => {
   const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
   setTheme(theme);
   rememberTheme(theme);
-  void showCharts();
+  void showCharts(charts, theme);
 };
 search.oninput = () => void showResults();
 results.onclick = ({ target }) => {
@@ -102,16 +96,12 @@ async function showPage(page: string): Promise<void> {
   for (const media of body.querySelectorAll('[src]')) {
     adjustMedia(media, page);
   }
-  charts = [...body.querySelectorAll('pre > code.language-mermaid')].map(code => {
-    const figure = element('figure', {});
-    code.parentElement!.replaceWith(figure);
-    return { figure, code: code.textContent };
-  });
+  charts = takeOutCharts(body);
   article.append(...body.childNodes);
   // The browser has already looked for this place, before the page was there.
   const target = [...article.querySelectorAll('[id]')].find(({ id }) => [`#${id}`, `#${encodeURI(id)}`].includes(location.hash));
   target?.scrollIntoView();
-  await showCharts();
+  await showCharts(charts, root.dataset.theme === 'dark' ? 'dark' : 'light');
   // The charts may have moved it.
   target?.scrollIntoView();
 }
@@ -124,33 +114,6 @@ async function read(path: string): Promise<string> {
     throw new Error(`${decodeURI(path)} can’t be loaded.`);
   }
   return response.text();
-}
-
-/** Turns Markdown into elements. They aren't part of the page yet, so nothing in them loads or runs. */
-function parse(markdown: string): { title: string; body: HTMLElement } {
-  // Some docs tools keep settings at the top of a page, between two lines of dashes.
-  const settings = /^---\r?\n[^]*?\n---\s*\n/.exec(markdown)?.[0] ?? '';
-  const html = marked.parse(markdown.slice(settings.length), { async: false });
-  const { body } = new DOMParser().parseFromString(html, 'text/html');
-  // GitHub leaves these out as well.
-  body.querySelectorAll('script, style, link, meta, iframe, object, embed, form').forEach(node => node.remove());
-
-  // These are the names that GitHub gives to headings, so links to them work here as well.
-  const headings = body.querySelectorAll('h1, h2, h3, h4, h5, h6');
-  const uses = new Map<string, number>();
-  for (const heading of headings) {
-    const name = heading.textContent.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '').replaceAll(' ', '-');
-    const use = uses.get(name) ?? 0;
-    uses.set(name, use + 1);
-    heading.id = use ? `${name}-${use}` : name;
-  }
-  body.querySelectorAll('blockquote').forEach(showAlert);
-
-  const title = /^title: *(["']?)(.+?)\1 *$/m.exec(settings)?.[2];
-  if (title && !body.querySelector('h1')) {
-    body.prepend(element('h1', {}, title));
-  }
-  return { title: title ?? [...headings].map(({ textContent }) => textContent.trim()).find(Boolean) ?? '', body };
 }
 
 /** Finds out where a link on a page leads on GitHub, and the path if that is in the folder of this website. */
@@ -185,41 +148,6 @@ function adjustMedia(media: Element, page: string): void {
 
 function isPage(path: string): boolean {
   return /\.md$/i.test(path);
-}
-
-/** Shows notes and warnings like GitHub does. In Markdown, they are quotes that start with a word such as [!NOTE]. */
-function showAlert(quote: HTMLElement): void {
-  const first = quote.querySelector('p')?.firstChild;
-  const [marker = '', kind] = /^\[!(note|tip|important|warning|caution)\]\s*/i.exec(first?.textContent ?? '') ?? [];
-  if (first && kind) {
-    first.textContent = first.textContent!.slice(marker.length);
-    quote.className = `alert ${kind.toLowerCase()}`;
-    quote.prepend(element('strong', {}, kind[0].toUpperCase() + kind.slice(1).toLowerCase()));
-  }
-}
-
-async function showCharts(): Promise<void> {
-  if (charts.length === 0) {
-    return;
-  }
-  // Most pages have no chart, and this file is by far the largest one.
-  mermaidLoaded ??= new Promise((resolve, reject) => {
-    const onerror = () => reject(new Error('site/mermaid.js can’t be loaded.'));
-    document.head.append(element('script', { src: 'site/mermaid.js', onload: resolve, onerror }));
-  });
-  const theme = root.dataset.theme === 'dark' ? 'dark' : 'default';
-  for (const [index, { figure, code }] of charts.entries()) {
-    try {
-      await mermaidLoaded;
-      mermaid.initialize({ startOnLoad: false, suppressErrorRendering: true, theme });
-      figure.innerHTML = (await mermaid.render(`chart-${index}`, code)).svg;
-    } catch (error) {
-      // After the first line, Mermaid repeats the code.
-      const [reason] = messageOf(error).split('\n');
-      const caption = element('figcaption', {}, `This chart can’t be shown. ${reason}`);
-      figure.replaceChildren(element('pre', {}, element('code', {}, code)), caption);
-    }
-  }
 }
 
 async function showResults(): Promise<void> {
@@ -303,18 +231,4 @@ function rememberTheme(theme: string): void {
   } catch {
     // The theme only lasts until the next page then.
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function element<Tag extends keyof HTMLElementTagNameMap>(
-  tag: Tag,
-  properties: Partial<HTMLElementTagNameMap[Tag]>,
-  ...content: (Node | string)[]
-): HTMLElementTagNameMap[Tag] {
-  const node = Object.assign(document.createElement(tag), properties);
-  node.append(...content);
-  return node;
 }

@@ -3,6 +3,7 @@ import {
   find,
   get,
   getAll,
+  isSameRepository,
   query,
   readViewer,
   repositoryUrl,
@@ -172,6 +173,18 @@ export async function findOpenPullRequests(
 ): Promise<FoundPullRequest[]> {
   const query = new URLSearchParams({ state: 'open', head: `${owner}:${branch}` });
   return get(`${repositoryUrl(location)}/pulls?${query}`, accessToken, signal);
+}
+
+/** Tells GitHub which branch the changes are on. That can be in another repository, such as a fork. */
+export function describeHead(
+  from: RepositoryLocation,
+  into: RepositoryLocation,
+  branch: string,
+): Pick<PullRequestToOpen, 'head' | 'head_repo'> {
+  if (isSameRepository(from, into)) {
+    return { head: branch };
+  }
+  return { head: `${from.owner}:${branch}`, ...(from.owner === into.owner && { head_repo: from.repo }) };
 }
 
 export async function openPullRequest(

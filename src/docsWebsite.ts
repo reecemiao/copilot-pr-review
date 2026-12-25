@@ -15,6 +15,7 @@ import {
   titleOf,
   type DocsFolder,
 } from './docsFolder.ts';
+import { writeFirstDocs } from './firstDocs.ts';
 import { pickCopy, type LocalCopy } from './git.ts';
 import { readPagesSite, readRepository, type PagesSite, type Repository } from './gitHub.ts';
 import { findCommit, listAllFiles, listDocs, readTexts, replaceFiles, type RemoteFile } from './gitHubFiles.ts';
@@ -68,6 +69,10 @@ const body = `
       <button id="add">Add these files</button>
       <button id="publish">Publish docs</button>
       <p id="action-hint" class="hint"></p>
+      <div id="first-docs">
+        <button id="write" class="secondary">Let Copilot write the pages</button>
+        <p class="hint">Drafts an overview, a setup guide and an architecture chart from the code. They become a pull request, together with the files for the website.</p>
+      </div>
       <p id="result" role="status"></p>
     </aside>
 `;
@@ -102,7 +107,9 @@ function openTab(app: App, copy: LocalCopy, target: Repository, website: DocsWeb
     onMessage: async (message, tellPage) => {
       try {
         let result: string | undefined;
-        if (message.type === 'addFiles') {
+        if (message.type === 'writeFirstDocs') {
+          await writeFirstDocs(app, true, copy);
+        } else if (message.type === 'addFiles') {
           result = await addFiles(app, copy, target);
         } else if (message.type === 'addToMenu') {
           result = await addPagesToMenu(copy);
