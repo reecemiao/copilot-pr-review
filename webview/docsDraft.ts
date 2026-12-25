@@ -1,9 +1,10 @@
-// The page in the tab with the first docs of a repository, the way Copilot wrote them.
+// The page in a tab with pages for the docs, the way Copilot wrote them.
 import { parse, showCharts, takeOutCharts } from '../site/markdown.ts';
-import type { FirstDocs, MessageFromFirstDocs, MessageToFirstDocs } from '../src/messages.ts';
+import type { DocsDraft, MessageFromDocsDraft, MessageToDocsDraft } from '../src/messages.ts';
 import { byId, element, onMessage, readData, tellExtension } from './dom.ts';
+import { findMentions, linkMentions } from './mentions.ts';
 
-const docs = readData<FirstDocs>();
+const docs = readData<DocsDraft>();
 const title = byId<HTMLInputElement>('title');
 const description = byId<HTMLTextAreaElement>('description');
 const branch = byId<HTMLInputElement>('branch');
@@ -17,17 +18,29 @@ const websiteText =
 const controls = docs.pages.map(({ path, text }) => ({
   path,
   checkbox: element('input', { type: 'checkbox', ariaLabel: `Add ${path}`, checked: true, onchange: showCount }),
-  editor: element('textarea', { value: text, ariaLabel: `Text of ${path}`, hidden: true }),
+  editor: element('textarea', { value: text, ariaLabel: `Text of ${path}`, hidden: true, oninput: showUnused }),
 }));
 
-const gaps = docs.pages.map(({ text }) => text.match(/^.*\bTODO:/gm)?.length ?? 0).reduce((sum, count) => sum + count, 0);
 document.querySelector('main')!.append(
-  element('h1', {}, 'The first docs'),
-  element('p', { className: 'hint' }, docs.repository),
+  element('h1', {}, docs.heading),
+  element('p', { className: 'hint' }, docs.subtitle),
   ...docs.notes.map(note => element('p', { className: 'warning' }, note)),
-  element('p', { id: 'summary' }, `Copilot wrote these pages from the code, and it can be wrong. Read them before you open the pull request.${gaps ? ` It marked ${gaps === 1 ? 'one gap' : `${gaps} gaps`} with TODO.` : ''}`),
+  element('p', { id: 'summary' }, docs.intro),
   ...controls.map(showPage),
+  element(
+    'section',
+    { id: 'unused' },
+    element('h2', {}, 'Not on the page'),
+    element('p', { className: 'hint' }, 'Probably, readers won’t notice these pull requests. If one is missing, edit the text.'),
+    element('ul', { className: 'files' }),
+  ),
 );
+// With only one page, there is nothing to choose.
+for (const node of [byId('count'), ...controls.map(({ checkbox }) => checkbox)]) {
+  node.hidden = docs.pages.length === 1;
+}
+title.value = docs.title;
+branch.value = docs.branch;
 description.value = docs.body;
 byId('website').hidden = docs.hasWebsite === undefined;
 hasWebsite.checked = docs.hasWebsite ?? false;
@@ -35,8 +48,9 @@ hasWebsite.onchange = describeWebsite;
 openButton.onclick = open;
 describeWebsite();
 showCount();
+showUnused();
 
-onMessage<MessageToFirstDocs>(message => {
+onMessage<MessageToDocsDraft>(message => {
   if (message.type === 'opened') {
     byId('action').hidden = true;
     result.replaceChildren(`${message.name} is open. `, element('a', { href: message.url }, 'Look at it on GitHub'));
@@ -51,7 +65,7 @@ function showPage({ path, checkbox, editor }: (typeof controls)[number]): HTMLEl
   const preview = element('div', { className: 'preview' });
   const toggle = element('button', { className: 'link' }, 'Edit text');
   const showPreview = () => {
-    const { body } = parse(editor.value);
+    const { body } = parse(linkMentions(editor.value, docs.sources));
     const charts = takeOutCharts(body);
     preview.replaceChildren(...body.childNodes);
     const isLight = /vscode-(high-contrast-)?light/.test(document.body.className);
@@ -83,6 +97,16 @@ function showCount(): void {
   byId('count').textContent = `${count || 'No'} ${count === 1 ? 'page' : 'pages'}`;
 }
 
+/** Lists the pull requests that no page mentions. That changes while the person writes. */
+function showUnused(): void {
+  const used = controls.flatMap(({ editor }) => findMentions(editor.value));
+  const unused = docs.sources.filter(({ number }) => !used.includes(number));
+  byId('unused').hidden = unused.length === 0;
+  byId('unused')
+    .querySelector('ul')!
+    .replaceChildren(...unused.map(({ number, title, url }) => element('li', {}, element('a', { href: url }, `#${number}`), ` ${title}`)));
+}
+
 function open(): void {
   const pages = controls.flatMap(({ path, checkbox, editor }) => (checkbox.checked ? { path, text: editor.value } : []));
   const missing = [title, branch].find(({ value }) => !value.trim());
@@ -94,7 +118,7 @@ function open(): void {
   result.textContent = '';
   openButton.textContent = 'Opening…';
   setLocked(true);
-  tellExtension<MessageFromFirstDocs>({
+  tellExtension<MessageFromDocsDraft>({
     type: 'open',
     title: title.value.trim(),
     body: description.value.trim(),

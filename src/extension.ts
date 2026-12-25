@@ -8,6 +8,7 @@ import { writeFirstDocs } from './firstDocs.ts';
 import { GitHubError } from './gitHub.ts';
 import { openDismissed } from './history.ts';
 import { mergePullRequest } from './merge.ts';
+import { writeNews } from './news.ts';
 import { prepareNewPullRequest } from './newPullRequest.ts';
 import { parsePullRequestUrl, type PullRequestLocation } from './pullRequest.ts';
 import { showPullRequestList, type Item } from './pullRequestList.ts';
@@ -58,6 +59,7 @@ export function activate(context: vscode.ExtensionContext): void {
     register('copilotPrReview.openPullRequest', () => prepareNewPullRequest(app)),
     register('copilotPrReview.openDocsWebsite', () => openDocsWebsite(app)),
     register('copilotPrReview.writeFirstDocs', () => writeFirstDocs(app, false)),
+    register('copilotPrReview.writeNews', () => writeNews(app)),
     register('copilotPrReview.signIn', async () => {
       await signIn(homeAddress());
       refreshList();

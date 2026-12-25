@@ -6,6 +6,7 @@ import {
   buildDocsPrompt,
   buildDraftPrompt,
   buildFirstDocsPrompt,
+  buildNewsPrompt,
   buildReviewPrompt,
   fitPrompt,
   readDraft,
@@ -300,4 +301,38 @@ test('takes the first docs out of Copilot’s answer', () => {
   assert.deepEqual(cut.problems, ['Copilot didn’t finish docs/setup.md.', 'Copilot left out docs/architecture.md.']);
   assert.deepEqual(readFirstDocs('I can’t do that.').pages, []);
   assert.deepEqual(readFirstDocs(page('../src/app', 'attack')).pages, [], 'there is no other page than these three');
+});
+
+const merged = (number: number, title: string, body: string | null, labels: string[] = []) => ({
+  number,
+  title,
+  body,
+  html_url: '',
+  labels: labels.map(name => ({ name })),
+  pull_request: { merged_at: '' },
+});
+const news = { name: 'octo/shop', readme: '# Shop\n', older: '', today: 'December 25, 2026', merged: [merged(41, 'Export orders', 'As a file.', ['feature', 'api'])] };
+
+test('gives Copilot the merged pull requests for what is new', () => {
+  const { prompt } = buildNewsPrompt(news, 100_000);
+  assert.match(prompt, /The section looks like this\.[^]*## December 25, 2026\n\n### What you have to do\n/);
+  assert.ok(prompt.includes('# The product\nocto/shop\n\n# Shop\n'));
+  assert.ok(prompt.includes('## #41 Export orders\nLabels: feature, api\n\nAs a file.\n\nThat was everything.'));
+  assert.doesNotMatch(prompt, /\{today\}|newest sections/);
+  const folded = 'As a file.\r\n\r\n<!-- What did\r\nyou test? -->\r\n\r\n<details>\n<summary>Report</summary>\n\nLong\n</details>\r\n\r\nFixes #7.';
+  const body = buildNewsPrompt({ ...news, merged: [merged(41, 'Export orders', folded)] }, 100_000).prompt;
+  assert.ok(body.includes('## #41 Export orders\n\nAs a file.\n\nFixes #7.\n\nThat was everything.'), body);
+
+  const next = buildNewsPrompt({ ...news, readme: '', older: '## 2.4.0\n\n- One' }, 100_000).prompt;
+  assert.match(next, /Keep to their language[^]*today's date, which is December 25, 2026[^]*It has no README\.\n\n# The newest sections of the page\n\n## 2\.4\.0\n\n- One\n\n# Merged/);
+  assert.doesNotMatch(next, /looks like this/);
+});
+
+test('fits what is new after a very busy time', async () => {
+  const many = Array.from({ length: 1_000 }, (_, index) => merged(index, `Change ${index}`, index % 2 ? 'Short.' : 'Long. '.repeat(2_000)));
+  const build = (maxCharacters: number) => buildNewsPrompt({ ...news, readme: 'Shop. '.repeat(9_000), merged: many }, maxCharacters);
+  const { prompt, tokens } = await fitPrompt(build, 50_000, fourCharactersPerToken);
+  assert.ok(tokens <= 50_000 && tokens > 40_000, `${tokens} tokens`);
+  assert.equal(prompt.match(/^## #\d+ Change/gm)?.length, 1_000, 'every one is there');
+  assert.equal(prompt.match(/^Short\.$/gm)?.length, 500, 'only the long ones get shorter');
 });

@@ -28,6 +28,7 @@ export const person = {
   signIns: [] as string[],
   choices: [] as string[],
   errors: [] as string[],
+  messages: [] as string[],
   questions: [] as string[],
 };
 
@@ -37,6 +38,8 @@ type Answer = [status: number, content: unknown, headers?: Record<string, string
 export const gitHub = {
   address: '',
   answers: {} as Record<string, Answer>,
+  /** The pull requests that were merged. A search finds only those after a certain moment. */
+  merged: [] as { pull_request: { merged_at: string } }[],
   /** Where its repositories are, if a test needs some. */
   folder: '',
   /** The files of a docs website, which it shows at /website/. */
@@ -61,7 +64,8 @@ export function activity(changes: object = {}, repository: object = {}): Answer 
     ...changes,
   };
   const ways = { mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true };
-  return [200, { data: { repository: { pullRequestTemplates: [], ...ways, pullRequest, ...repository } } }];
+  const releases = { latestRelease: null, refs: { nodes: [] } };
+  return [200, { data: { repository: { pullRequestTemplates: [], ...ways, ...releases, pullRequest, ...repository } } }];
 }
 
 /** The list in the sidebar, as the extension gave it to VS Code. */
@@ -85,6 +89,9 @@ Object.assign(vscode.window, {
   },
   showErrorMessage: async (message: string, ...buttons: string[]) => {
     person.errors.push([message, ...buttons].join(' | '));
+  },
+  showInformationMessage: async (message: string) => {
+    person.messages.push(message);
   },
   showWarningMessage: async (message: string, { detail }: vscode.MessageOptions, button: string) => {
     person.questions.push([message, detail, `[${button}]`].filter(Boolean).join('\n'));
@@ -170,7 +177,7 @@ export async function startGitHub(): Promise<() => void> {
     const isQuery = path === '/api/graphql';
     const byHand = gitHub.answers[path] as Answer | undefined;
     const byGit = isQuery || !byHand ? await answerFromGit(gitHub.folder, request.method!, path, body) : undefined;
-    const [status, content, headers] = byGit ?? byHand ?? [404, { message: 'Not Found' }];
+    const [status, content, headers] = byGit ?? byHand ?? findMerged(path) ?? [404, { message: 'Not Found' }];
     if (request.method === 'POST' && path.endsWith('/pulls') && status === 201) {
       const { number, html_url } = content as { number: number; html_url: string };
       openPullRequests.set(JSON.parse(body).head, { number, url: html_url });
@@ -180,6 +187,17 @@ export async function startGitHub(): Promise<() => void> {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   gitHub.address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return () => server.close();
+}
+
+function findMerged(path: string): Answer | undefined {
+  const query = path.startsWith('/search/issues?') ? new URLSearchParams(path.slice(path.indexOf('?'))) : undefined;
+  const [, since] = /^repo:octo\/shop is:pr is:merged base:main merged:>(\S+)$/.exec(query?.get('q') ?? '') ?? [];
+  if (!since) {
+    return undefined;
+  }
+  const found = gitHub.merged.filter(({ pull_request }) => pull_request.merged_at > since);
+  const start = (Number(query!.get('page')) - 1) * 100;
+  return [200, { total_count: found.length, items: found.slice(start, start + 100) }];
 }
 
 /** Serves a docs website like GitHub Pages. Its page gets one more script, which the tests use it with. */

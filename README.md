@@ -1,12 +1,12 @@
 # copilot-pr-review
 VS Code extension for the whole pull request lifecycle: open, review, update and merge with help from GitHub Copilot, and keep the docs on GitHub Pages up to date.
 
-**So far, it opens, reviews, updates and merges pull requests, compares them with the docs, writes the first docs, and turns docs into a website.** Copilot writes the first version and looks for problems, and you decide what gets posted, committed, merged or published. The website should work without GitHub Actions, but that still needs a test on your GitHub: [does GitHub Pages publish while GitHub Actions is off?](pages-test/README.md)
+**It opens, reviews, updates and merges pull requests, compares them with the docs, writes the first docs and what’s new, and turns docs into a website.** Copilot writes the first version and looks for problems, and you decide what gets posted, committed, merged or published. The website should work without GitHub Actions, but that still needs a test on your GitHub: [does GitHub Pages publish while GitHub Actions is off?](pages-test/README.md)
 
 ## Install it
 
 1. With Node.js 24.5 or later, run `npm install` and then `npm run package`.
-2. In the Extensions view of VS Code, open the **…** menu, choose **Install from VSIX…** and pick `copilot-pr-review-0.7.0.vsix`.
+2. In the Extensions view of VS Code, open the **…** menu, choose **Install from VSIX…** and pick `copilot-pr-review-0.8.0.vsix`.
 3. Sign in to Copilot in VS Code. Everything that Copilot writes for you uses some of your allowance.
 4. If your pull requests aren’t on github.com, add your GitHub address to the setting `github-enterprise.uris`, such as `https://octocat.ghe.com`. Before VS Code had that setting, it was `github-enterprise.uri`.
 
@@ -109,6 +109,23 @@ Good to know:
 - Copilot sees the code that is on the default branch on GitHub. Of a large repository, it sees the names of the files, and the start of the most important ones. The tab tells you how much that was.
 - Nothing changes in the folder on your computer.
 
+## Write what’s new
+
+From the pull requests that were merged, Copilot can write a page that tells your readers what is new.
+
+1. Open the repository in VS Code, and run **Copilot PR Review: Write What’s New** from the Command Palette. You can also click the globe above the list, and then **Let Copilot write what’s new**.
+2. Pick a Copilot model, and choose where to start: after the last section of the page, after the last release, 30 days ago, or on another day.
+3. A tab shows the new section the way it will look. **Edit text** lets you change it. Below it are the merged pull requests that the text doesn’t mention.
+4. Click **Open pull request**. Once that is merged, the section is at the top of `docs/whats-new.md`, and your docs website shows it. If the website is on the branch `gh-pages`, somebody has to click **Publish docs** first.
+
+Good to know:
+
+- Copilot goes by the titles and the descriptions. If they don’t say what changes for readers, it looks at the code of that pull request.
+- If your docs have a page like `docs/changelog.md` or `docs/release-notes.md` already, the section goes there, in the same format.
+- An invisible remark at the top of the page says until when it covers everything. The next section starts there.
+- Numbers such as #41 lead to the pull requests. If your readers can’t open those, delete the numbers.
+- Only what was merged into the default branch counts.
+
 ## Make a website from the docs
 
 1. Open the repository in VS Code. Click the globe above the list, or run **Copilot PR Review: Set Up or Publish the Docs Website** from the Command Palette.
@@ -128,7 +145,7 @@ Good to know:
 
 ## What it sends and where
 
-- **To Copilot:** when you start a review, the title, the description, the changes and the comments of that pull request, the rules of your team, and the code that Copilot looks up, but never files such as `.env`. When you click **Draft fixes and replies**, the open comments and the changed files. When you click **Write with Copilot**, your commit messages, the changes and the template. When you check the docs, the pull request and pages of the docs. When it writes the first docs, the names of all files and much of the code, but never files such as `.env`.
+- **To Copilot:** when you start a review, the title, the description, the changes and the comments of that pull request, the rules of your team, and the code that Copilot looks up, but never files such as `.env`. When you click **Draft fixes and replies**, the open comments and the changed files. When you click **Write with Copilot**, your commit messages, the changes and the template. When you check the docs, the pull request and pages of the docs. When it writes the first docs, the names of all files and much of the code, but never files such as `.env`. When it writes what’s new, the titles, descriptions and labels of the merged pull requests, the changes of some of them, the start of the README, and the newest sections of the page.
 - **To GitHub:** only what you send with **Post review**, **Save as a team rule**, **Resolve**, **Commit and reply**, **Merge**, **Open pull request**, **Commit to the pull request**, **Send as a comment** or **Publish docs**. The sign-in would allow more, because GitHub has no narrower permission for private repositories.
 
 ## When something goes wrong
@@ -146,6 +163,7 @@ Good to know:
 | GitHub answered: Expected branch to point to … | Somebody has pushed to the pull request in the meantime. Let Copilot draft the fixes or check the docs again. |
 | … has changed, so this edit doesn’t fit anymore. | You have committed another change of the same lines. Let Copilot look at the file again. |
 | GitHub answered 405: … | GitHub doesn’t merge the pull request, and the rest of the message says why. Often, an approval is missing or a check hasn’t passed. |
+| … already adds to this page. | The last pull request with news is still open. Merge or close it first. |
 | GitHub answered 422: Reference already exists | There is a branch with that name already. Choose another name for the new one. |
 | Your account can’t change … | You need permission to push to that repository. |
 | Git ignores …, so the website would never get it. | A rule in your `.gitignore` covers this file. If the rule is `site/`, for example, `/site/` leaves `docs/site` alone. |

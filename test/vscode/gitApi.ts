@@ -181,7 +181,7 @@ function gitIn(repository: string): RunGit {
     });
   return (args, input, index) => {
     // Behind the name of a branch, there can be something new.
-    if (!['cat-file', 'hash-object', 'ls-tree'].includes(args[0]) || args.at(-1)!.startsWith('HEAD:')) {
+    if (!['cat-file', 'hash-object', 'ls-tree'].includes(args[0]) || args.at(-1)!.startsWith('HEAD')) {
       return run(args, input, index);
     }
     const key = [repository, ...args, input].join('\0');

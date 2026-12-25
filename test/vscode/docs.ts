@@ -24,6 +24,7 @@ const since = {
 };
 const newPage = { file: 'docs/guide/columns.md', new: '# Columns\n\nOne for each field.\n', reason: 'The columns are new.' };
 const summary = { summary: 'The exports have a new option.' };
+const newsPage = { 'docs/whats-new.md': '# What’s new\n\n<!-- Covers everything that was merged until 2026-12-20T10:00:00Z. -->\n' };
 const firstPage = (name: string, text: string) => `<page file="docs/${name}.md">\n${text}\n</page>`;
 const chart = '```mermaid\nflowchart LR\n  A["Routes"] --> B["Export"]\n```';
 const firstDocs = [
@@ -499,6 +500,16 @@ export const docsTests: Record<string, (copilot: FakeCopilot) => Promise<void>> 
     assert.equal(hasTab(), false);
   },
 
+  'doesn’t take a page with news for docs': async copilot => {
+    await openFirst(copilot, firstDocs, () => putOnMain(newsPage));
+    assert.equal((await page('.preview')).length, 3);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await openCheck(copilot, lines(summary), { ...docs, ...newsPage });
+    const { prompt } = copilot.requests.at(-1)!;
+    assert.match(prompt, /<page file="docs\/exports\.md">/);
+    assert.doesNotMatch(prompt, /What’s new/, 'its news come from pull requests that are merged');
+  },
+
   'checks the docs of a pull request from the list': async copilot => {
     await prepareCheck(copilot, lines(summary), docs);
     const [group] = (await list.items.getChildren())!;
@@ -583,7 +594,7 @@ async function showWebsiteWith(files: Record<string, string>): Promise<void> {
 }
 
 /** A docs folder with a complete website. */
-async function website(): Promise<Record<string, string>> {
+export async function website(): Promise<Record<string, string>> {
   const site = join(import.meta.dirname, '../../site');
   const read = async (path: string) => [`docs/${path === 'index.html' ? path : `site/${path}`}`, await readFile(join(site, path), 'utf8')];
   const files = ['index.html', ...scripts.map(path => path.replace('site/', ''))];

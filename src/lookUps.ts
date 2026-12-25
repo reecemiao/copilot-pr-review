@@ -3,7 +3,8 @@ import { basename, extname } from 'node:path/posix';
 import type { LanguageModelChatTool } from 'vscode';
 import { byImportance, isSearchable } from './codeDigest.ts';
 import { repositoryUrl, send, type RepositoryLocation } from './gitHub.ts';
-import { shorten } from './prompt.ts';
+import { leaveOutLongest, shorten } from './prompt.ts';
+import type { ChangedFile } from './pullRequest.ts';
 import { readTar } from './tar.ts';
 
 /** The text files of a repository at a commit, by their paths. */
@@ -55,6 +56,7 @@ export async function readCode(
  * wants to see something.
  */
 export function offerLookUps(read: () => Promise<Code>, room: number, onUse: (what: string) => void): LookUps {
+  const limit = limitTo(room);
   let reading: Promise<void> | undefined;
   const look = async (what: string, show: () => string) => {
     onUse(what);
@@ -66,13 +68,7 @@ export function offerLookUps(read: () => Promise<Code>, room: number, onUse: (wh
     if (lookUps.problem) {
       return "The code can't be read right now. Answer without it, and leave out what you would have to look up.";
     }
-    const text = show();
-    if (text.length > room) {
-      return 'There is no room left for this. Write your answer now.';
-    }
-    room -= text.length;
-    // Otherwise, Copilot could go on in the middle of an answer that nobody has read.
-    return `${text}\n\nLook up more, or write your whole answer now, in JSON Lines.`;
+    return limit(show());
   };
   const lookUps: LookUps = {
     code: new Map(),
@@ -111,6 +107,51 @@ export function offerLookUps(read: () => Promise<Code>, room: number, onUse: (wh
     ],
   };
   return lookUps;
+}
+
+/** Offers Copilot the code of pull requests whose text says too little. There is room for a number of characters in all. */
+export function offerChanges(
+  read: (number: number) => Promise<ChangedFile[]>,
+  room: number,
+  onUse: (what: string) => void,
+): Tool[] {
+  const limit = limitTo(room);
+  return [
+    {
+      name: 'read_changes',
+      description: 'Shows what a pull request has changed in the code.',
+      inputSchema: {
+        type: 'object',
+        properties: { number: { type: 'integer', description: 'The number of the pull request.' } },
+        required: ['number'],
+      },
+      run: async ({ number }) => {
+        onUse(`#${number}`);
+        const files = await read(Number(number)).catch(() => undefined);
+        return files ? limit(showChanges(files)) : `The changes of #${number} can't be read. Go by its title and description.`;
+      },
+    },
+  ];
+}
+
+/** Lets texts through until there is no room left. Then Copilot has to answer. */
+function limitTo(room: number): (text: string) => string {
+  return text => {
+    if (text.length > room) {
+      return 'There is no room left for this. Write your answer now.';
+    }
+    room -= text.length;
+    // Otherwise, Copilot could go on in the middle of an answer that nobody has read.
+    return `${text}\n\nLook up more, or write your whole answer now, as described at the top.`;
+  };
+}
+
+function showChanges(files: ChangedFile[]): string {
+  const all = files.map(({ filename, status, patch = '' }) => ({ filename, text: `## ${filename} (${status})\n${patch}` }));
+  const shown = leaveOutLongest(all, 6_000);
+  const others = all.filter(file => !shown.includes(file)).map(({ filename }) => filename);
+  const rest = others.length ? [`Also changed, but too long to show: ${shorten(others, 20)}`] : [];
+  return [...shown.map(({ text }) => text), ...rest].join('\n\n');
 }
 
 /** Shows where a text is. When there are too many places, it shows the ones in the code of the project first. */

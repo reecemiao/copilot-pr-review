@@ -8,6 +8,7 @@ import { activity, gitHub, hasTab, list, page, person, startGitHub, until, type 
 import { openPullRequests } from './gitApi.ts';
 import { laterRoundsTests } from './laterRounds.ts';
 import { newPullRequestTests } from './newPullRequest.ts';
+import { newsTests } from './news.ts';
 import { removeRepositories } from './repositories.ts';
 
 const patch = [
@@ -341,7 +342,7 @@ export async function run(): Promise<void> {
   // VS Code would look at the repositories after every change. The tests say when it has to.
   await vscode.workspace.getConfiguration('git').update('autorefresh', false, vscode.ConfigurationTarget.Global);
 
-  const allTests = Object.entries({ ...tests, ...newPullRequestTests, ...docsTests, ...laterRoundsTests, ...betterFindingsTests });
+  const allTests = Object.entries({ ...tests, ...newPullRequestTests, ...docsTests, ...laterRoundsTests, ...betterFindingsTests, ...newsTests });
   const { WINDOW, WINDOWS } = process.env;
   let failures = 0;
   for (const [name, test] of allTests.filter((_, index) => index % Number(WINDOWS) === Number(WINDOW))) {
@@ -349,8 +350,9 @@ export async function run(): Promise<void> {
     copilot.answer = async report => report(lines(crash, removed, misquoted, summary));
     person.cancel = new vscode.CancellationTokenSource();
     Object.assign(person, { hasSignedIn: true, refusesToSignIn: false, confirms: true });
-    const { signIns, choices, errors, questions, picks } = person;
-    for (const list of [signIns, choices, errors, questions, picks, gitHub.requests, copilot.requests, copilot.lookUps]) {
+    const { signIns, choices, errors, messages, questions, picks } = person;
+    const { requests, merged } = gitHub;
+    for (const list of [signIns, choices, errors, messages, questions, picks, requests, merged, copilot.requests, copilot.lookUps]) {
       list.length = 0;
     }
     openPullRequests.clear();

@@ -2,7 +2,7 @@
   "name": "copilot-pr-review",
   "displayName": "Copilot PR Review",
   "description": "Pull requests and docs with GitHub Copilot: it drafts texts and fixes, finds problems and proposes edits for the docs. You pick, edit and post.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "reecemiao",
   "private": true,
   "repository": {
@@ -63,6 +63,11 @@
       {
         "command": "copilotPrReview.writeFirstDocs",
         "title": "Write the First Docs",
+        "category": "Copilot PR Review"
+      },
+      {
+        "command": "copilotPrReview.writeNews",
+        "title": "Write What’s New",
         "category": "Copilot PR Review"
       },
       {

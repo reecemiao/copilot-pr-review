@@ -6,6 +6,7 @@ import { applyEdits } from './edits.ts';
 import { readRepository, type RepositoryLocation } from './gitHub.ts';
 import { commitFiles, listDocs, readTexts, type NewFile } from './gitHubFiles.ts';
 import type { DocsCheck, DocsEdit, MessageFromDocsCheck, MessageToDocsCheck, PickedEdits } from './messages.ts';
+import { readCovered } from './newsPage.ts';
 import { openPage } from './page.ts';
 import { buildDocsPrompt, fitPrompt, shorten } from './prompt.ts';
 import { postComment, readPullRequest, type PullRequest, type PullRequestLocation } from './pullRequest.ts';
@@ -116,7 +117,9 @@ async function readDocs(
     throw new Error('This repository has no docs yet: no README, and no pages in a docs folder.');
   }
   const texts = await readTexts(location, accessToken, pageFiles, signal);
-  const pages: Pages = new Map(pageFiles.map(({ path }, index) => [path, texts[index]]));
+  const allPages = pageFiles.map(({ path }, index) => [path, texts[index]] as const);
+  // The page with news is about pull requests that are merged, and this one isn't yet.
+  const pages: Pages = new Map(allPages.filter(([, text]) => !readCovered(text)));
 
   // The setup check for the docs website is part of this one.
   const paths = files.map(({ path }) => path);
